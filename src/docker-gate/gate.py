@@ -145,7 +145,7 @@ class Gate:
         if method == "GET" and path == "/containers/json":
             return
         if len(seg) == 3 and seg[0] == "containers":
-            return self._container_action(method, seg[1], seg[2], body)
+            return self._container_action(method, seg[1], seg[2], body, query)
         if len(seg) == 2 and seg[0] == "containers" and method == "DELETE":
             kind, _ = self.identify(seg[1])
             if kind in ("job", "missing"):
@@ -161,14 +161,22 @@ class Gate:
             return self._exec_allowed(seg[1])
         raise Deny(f"{method} {path} non e' permesso")
 
-    def _container_action(self, method: str, ref: str, action: str, body: bytes) -> None:
+    def _container_action(self, method: str, ref: str, action: str, body: bytes, query: dict) -> None:
         kind, name = self.identify(ref)
         if method == "GET" and action == "json":
             return
         if method == "GET" and action == "stats" and kind == "panel":
             return
-        if method == "GET" and action == "logs" and kind == "job":
-            return
+        if method == "GET" and action == "logs":
+            if kind == "job":
+                return
+            if kind == "panel":
+                tail = query.get("tail", [""])
+                if (len(tail) == 1 and re.fullmatch(r"[0-9]{1,3}", tail[0]) and 1 <= int(tail[0]) <= 200
+                        and query.get("follow", ["0"]) in (["0"], ["false"], ["False"])
+                        and set(query) <= {"tail", "follow", "stdout", "stderr", "timestamps"}):
+                    return
+                raise Deny("log: sono ammesse solo letture limitate senza follow")
         if method == "POST" and action == "start" and kind in ("panel", "job"):
             return
         if method == "POST" and action in ("stop", "restart") and kind == "panel":

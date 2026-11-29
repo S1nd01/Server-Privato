@@ -303,6 +303,9 @@ def test_reale_azioni_del_pannello(real):
     assert client.containers.get("jellyfin").status == "running"
     stats = client.containers.get("jellyfin").stats(stream=False, one_shot=True)
     assert "cpu_stats" in stats
+    from contextlib import closing
+    with closing(client.api.logs("jellyfin", stream=True, follow=False, tail=200)) as logs:
+        assert list(logs) == []
     import docker
     with pytest.raises(docker.errors.APIError) as ei:
         client.containers.get("hs_backend").stop()
@@ -361,9 +364,12 @@ def test_reale_job_di_backup_come_fa_il_backend(real):
     assert not any(c.name == "restic_job" for c in raw.containers.list(all=True))
 
 
-def test_logs_solo_del_job_e_nessuna_azione_non_ammessa_su_container_assente():
+def test_logs_limitati_e_nessuna_azione_non_ammessa_su_container_assente():
     gate = make_gate()
     no(gate, "GET", "/containers/jellyfin/logs")
+    ok(gate, "GET", "/containers/jellyfin/logs?tail=200&follow=0&stdout=1")
+    no(gate, "GET", "/containers/jellyfin/logs?tail=200&follow=1")
+    no(gate, "GET", "/containers/jellyfin/logs?tail=201")
     no(gate, "POST", f"/containers/{CID}/kill")
 
 

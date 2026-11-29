@@ -59,6 +59,7 @@ services:
     logging: *logging
     environment:
       TZ: ${TZ}
+      PANEL_HOST_REBOOT: ${PANEL_HOST_REBOOT:-0}
       API_TOKEN_HASH: ${API_TOKEN_HASH:-}
       API_TOKEN: ${API_TOKEN:-}   # vecchio metodo in chiaro, solo compatibilita'
       # Niente socket Docker montato: il backend parla con docker-gate, che lascia passare solo cio' che serve (docs/security.md)

@@ -81,7 +81,7 @@ cambia nulla: limita il file del socket, non le richieste che ci passano sopra.
 **`docker-gate`** (`src/docker-gate/gate.py`, solo libreria standard) sostituisce il socket per il backend. Un proxy che filtra solo per percorso non basterebbe: il backend
 deve poter creare il container dei backup, e chi può creare *un* container qualsiasi può montare `/` e diventare root. Il filtro guarda quindi anche il **corpo** delle richieste:
 
-- avvio, arresto, riavvio e statistiche per i container di `GATE_CONTAINERS` (allineati a `services.py` da `check-config.py`). I log passano solo per il job di backup;
+- avvio, arresto, riavvio e statistiche per i container di `GATE_CONTAINERS` (allineati a `services.py` da `check-config.py`). I log dei container gestiti sono limitati a 200 righe senza aggiornamento continuo. Il job di backup conserva il suo accesso ai log;
 - creazione di container: solo l'immagine di Restic, solo i montaggi previsti (percorsi presi dalle variabili d'ambiente, con il loro modo `ro`/`rw`), nessun privilegio, nessuna rete diversa da quella di serie, solo comandi Restic su `/repo`; ogni container creato riceve l'etichetta `hs.gate=1`, con cui il filtro riconosce i propri;
 - `exec`: solo `/vaultwarden backup` in Vaultwarden e `tailscale status --json` in Tailscale; anche l'avvio di un exec già creato si verifica interrogando Docker;
 - tutto il resto (immagini, volumi, reti, eventi, build, copia di file, rimozione di altri container) riceve `403`.

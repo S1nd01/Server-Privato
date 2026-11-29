@@ -40,3 +40,40 @@ def test_errore_ricerca_container(action_api, error, status):
 
     assert api.post("/api/services/jellyfin/start").status_code == status
     record.assert_not_called()
+
+
+def test_azione_sul_singolo_container(action_api, monkeypatch):
+    api, lookup, record = action_api
+    monkeypatch.setattr(main, "_snapshot", lambda client: {"jellyfin": "running"})
+    assert api.post("/api/services/jellyfin/containers/jellyfin/start").status_code == 200
+    lookup.return_value.start.assert_called_once()
+    record.assert_called_once_with(["jellyfin"], "start")
+    assert api.post("/api/services/jellyfin/containers/tailscale/stop").status_code == 404
+    assert api.post("/api/services/tailscale/containers/tailscale/stop").status_code == 409
+
+
+def test_richiesta_riavvio_facoltativa_e_unica(action_api, monkeypatch, tmp_path):
+    api, _, _ = action_api
+    request = tmp_path / "reboot.request"
+    monkeypatch.setattr(main, "_REBOOT_REQUEST", request)
+    monkeypatch.delenv("PANEL_HOST_REBOOT", raising=False)
+    assert api.post("/api/host/reboot").status_code == 409
+    assert not request.exists()
+    monkeypatch.setenv("PANEL_HOST_REBOOT", "1")
+    assert api.post("/api/host/reboot").status_code == 202
+    assert request.is_file()
+    assert api.post("/api/host/reboot").status_code == 409
+
+
+def test_log_limitati_al_container_del_servizio(action_api, monkeypatch):
+    api, _, _ = action_api
+    def chunks():
+        yield b"x" * (129 * 1024)
+
+    logs = Mock(return_value=chunks())
+    monkeypatch.setattr(main, "_client", lambda: SimpleNamespace(api=SimpleNamespace(logs=logs)))
+    assert api.get("/api/services/jellyfin/containers/tailscale/logs").status_code == 404
+    assert api.get("/api/services/jellyfin/containers/jellyfin/logs?tail=201").status_code == 422
+    result = api.get("/api/services/jellyfin/containers/jellyfin/logs").json()
+    logs.assert_called_once_with("jellyfin", timestamps=True, tail=200, stream=True, follow=False)
+    assert result["truncated"] is True and len(result["text"]) == 128 * 1024

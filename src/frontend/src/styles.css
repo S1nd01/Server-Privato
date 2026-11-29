@@ -1319,3 +1319,26 @@ progress.danger {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.control-input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.control-input input,
+.control-input select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.control-input input {
+  flex: 1 1 14rem;
+}

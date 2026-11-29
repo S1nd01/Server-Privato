@@ -1,13 +1,16 @@
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 import logging
+import os
+from pathlib import Path
+from typing import Literal
 import sqlite3
 
 import anyio.to_thread
 
 from docker.errors import DockerException, NotFound
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from . import access, backup, desired, login_history, stats, tailscale
 from .auth import require_token
@@ -127,7 +130,7 @@ def get_service(sid: str):
     return _service_status(_snapshot(_client()), sid)
 
 
-def _act(sid: str, action: str):
+def _act(sid: str, action: str, container: str | None = None):
     _get_or_404(sid)
     meta = SERVICES[sid]
     if action != "start" and not meta.get("allow_stop", True):
@@ -136,13 +139,15 @@ def _act(sid: str, action: str):
             f"{meta['name']} non si ferma dal pannello: se ti stai collegando tramite quel servizio "
             "perderesti l'accesso. Usa il terminale sul server.",
         )
+    if container is not None and container not in meta["containers"]:
+        raise HTTPException(404, "Container sconosciuto per questo servizio")
     client = _client()
-    for name in meta["containers"]:
+    for name in ([container] if container is not None else meta["containers"]):
         try:
             try:
                 c = client.containers.get(name)
             except NotFound:
-                if name in meta.get("optional", ()):
+                if container is None and name in meta.get("optional", ()):
                     continue   # compose.vpn.yml non attivo: niente gluetun, e va bene cosi'
                 profile = f"--profile {meta['compose_profile']} " if meta.get("compose_profile") else ""
                 raise HTTPException(
@@ -168,6 +173,55 @@ def stop(sid: str):
 @app.post("/api/services/{sid}/restart")
 def restart(sid: str):
     return _act(sid, "restart")
+
+
+@app.post("/api/services/{sid}/containers/{name}/{action}")
+def container_action(sid: str, name: str, action: Literal["start", "stop", "restart"]):
+    return _act(sid, action, container=name)
+
+
+@app.get("/api/services/{sid}/containers/{name}/logs")
+def container_logs(sid: str, name: str, tail: int = Query(200, ge=1, le=200)):
+    _get_or_404(sid)
+    if name not in SERVICES[sid]["containers"]:
+        raise HTTPException(404, "Container sconosciuto per questo servizio")
+    chunks = bytearray()
+    limit = 128 * 1024
+    truncated = False
+    try:
+        with closing(_client().api.logs(name, timestamps=True, tail=tail, stream=True, follow=False)) as stream:
+            for chunk in stream:
+                remaining = limit - len(chunks)
+                chunks.extend(chunk[:remaining])
+                if len(chunk) > remaining:
+                    truncated = True
+                    break
+    except NotFound as exc:
+        raise HTTPException(404, "Container non ancora creato") from exc
+    except DockerException as exc:
+        raise HTTPException(502, "Impossibile leggere i log del container") from exc
+    return {"text": chunks.decode("utf-8", errors="replace"), "truncated": truncated}
+
+
+_REBOOT_REQUEST = Path("/data/panel/reboot.request")
+
+
+@app.get("/api/host/reboot")
+def reboot_status():
+    return {"enabled": os.environ.get("PANEL_HOST_REBOOT") == "1"}
+
+
+@app.post("/api/host/reboot", status_code=202)
+def request_reboot():
+    if not reboot_status()["enabled"]:
+        raise HTTPException(409, "Riavvio host disabilitato")
+    try:
+        _REBOOT_REQUEST.touch(mode=0o600, exist_ok=False)
+    except FileExistsError as exc:
+        raise HTTPException(409, "Riavvio già richiesto") from exc
+    except OSError as exc:
+        raise HTTPException(503, "Impossibile registrare la richiesta di riavvio") from exc
+    return {"accepted": True}
 
 
 # ---------------------------------------------------------------- modalita'

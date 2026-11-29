@@ -214,6 +214,7 @@ Per un dispositivo senza Tailscale, come una TV con Jellyfin, serve `LAN_BIND_AD
 
 Una PWA a quattro sezioni, in HTML e JavaScript senza librerie.
 
+- **Controlli:** log dei container e comandi di amministrazione dal pannello ([guida](docs/controlli.md)).
 - **Servizi:** in alto i pulsanti delle **modalità** (Risparmio e Normale, [guida](docs/risparmio.md)); poi una scheda per gruppo con stato, CPU, RAM, tempo di attività, salute e riavvii; interruttori di avvio, arresto e riavvio; link "Apri". Mostra anche CPU, carico, RAM, dischi, temperatura e uptime del server.
 - **Backup:** prepara l'archivio, avvia il backup, pulisce le copie vecchie, controlla l'archivio e mostra log e copie esistenti.
 - **Rete:** stato di Tailscale, indirizzo HTTPS, dispositivi collegati e installazione dell'app.

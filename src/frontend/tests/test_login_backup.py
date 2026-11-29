@@ -24,11 +24,19 @@ def frontend_url():
         thread.join()
 
 
-def test_login_e_stato_backup(frontend_url):
+def test_login_backup_e_controlli(frontend_url):
     payloads = {
         "/api/session": {"ok": True},
-        "/api/services": [],
+        "/api/services": [{
+            "id": "jellyfin", "name": "Jellyfin", "can_stop": True,
+            "status": "running", "containers": [{"name": "jellyfin", "status": "running"}],
+        }],
         "/api/stats": {},
+        "/api/host/reboot": {"enabled": False},
+        "/api/services/jellyfin/containers/jellyfin/logs": {
+            "text": "INFO avviato\nERROR connessione\nWARNING tentativo", "truncated": False,
+        },
+        "/api/services/jellyfin/containers/jellyfin/start": {"status": "running"},
         "/api/modes": [],
         "/api/tailscale/status": {},
         "/api/access": {"items": []},
@@ -69,3 +77,16 @@ def test_login_e_stato_backup(frontend_url):
             expect(page.get_by_text("Ultimo ripristino Restic verificato")).to_be_visible()
             expect(page.get_by_text("01234567", exact=False)).to_be_visible()
             assert page.evaluate("localStorage.getItem('hs_token')") is None
+            page.get_by_role("navigation").get_by_text("Controlli", exact=True).click()
+            page.get_by_text("Comandi supportati", exact=True).click()
+            expect(page.get_by_text("spegni radarr, sonarr", exact=True)).to_be_visible()
+            expect(page.get_by_text("riavvia il server", exact=True)).to_be_visible()
+            page.get_by_label("Comando").fill("log jellyfin errori")
+            page.get_by_role("button", name="Esegui").click()
+            output = page.get_by_label("Output dei log")
+            expect(output).to_have_text("ERROR connessione")
+            page.get_by_label("Filtro").select_option("avvisi")
+            expect(output).to_have_text("WARNING tentativo")
+            page.get_by_label("Comando").fill("accendi jellyfin")
+            page.get_by_role("button", name="Esegui").click()
+            expect(page.get_by_role("status")).to_have_text("jellyfin: completato")
