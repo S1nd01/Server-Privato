@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDate, getToken } from "./api.js";
+import { formatDate } from "./api.js";
 import { Card, Empty, StateDot } from "./ui.jsx";
 
 export function NetworkPage({ data, onLogout, installPrompt }) {
@@ -100,8 +100,7 @@ export function NetworkPage({ data, onLogout, installPrompt }) {
       </Card>
       <Card title="Applicazione" subtitle="Sessione e installazione">
         <p className="muted-copy">
-          La sessione è conservata{" "}
-          {getToken() ? "nel browser" : "per questa scheda"}.
+          La sessione scade dopo 12 ore.
         </p>
         {installPrompt && (
           <button

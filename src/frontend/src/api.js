@@ -1,34 +1,8 @@
-const TOKEN_KEY = "hs_token";
-const getStore = (kind) => {
-  try {
-    return kind === "local" ? localStorage : sessionStorage;
-  } catch {
-    return null;
-  }
-};
+// Rimuove i token lasciati nel browser dalla versione precedente.
+for (const name of ["localStorage", "sessionStorage"]) {
+  try { window[name].removeItem("hs_token"); } catch {}
+}
 
-export function getToken() {
-  for (const kind of ["session", "local"]) {
-    try {
-      const value = getStore(kind)?.getItem(TOKEN_KEY);
-      if (value) return value;
-    } catch {}
-  }
-  return "";
-}
-export function setToken(value, remember) {
-  clearToken();
-  try {
-    getStore(remember ? "local" : "session")?.setItem(TOKEN_KEY, value);
-  } catch {}
-}
-export function clearToken() {
-  for (const kind of ["session", "local"]) {
-    try {
-      getStore(kind)?.removeItem(TOKEN_KEY);
-    } catch {}
-  }
-}
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -37,8 +11,8 @@ export class ApiError extends Error {
 }
 export async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  const token = getToken();
-  if (token) headers["X-API-Token"] = token;
+  const method = options.method || "GET";
+  if (!["GET", "HEAD"].includes(method)) headers["X-HomeServer-Request"] = "1";
   let body;
   if (options.json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -47,7 +21,7 @@ export async function api(path, options = {}) {
   let response;
   try {
     response = await fetch("/api" + path, {
-      method: options.method || "GET",
+      method,
       headers,
       body,
       cache: "no-store",
@@ -58,7 +32,7 @@ export async function api(path, options = {}) {
     throw new ApiError("Server non raggiungibile", 0);
   }
   if (!response.ok) {
-    if (response.status === 401)
+    if (response.status === 401 && path !== "/session/login")
       window.dispatchEvent(new Event("hs:auth-lost"));
     const data = await response.json().catch(() => ({}));
     const detail =
@@ -67,17 +41,6 @@ export async function api(path, options = {}) {
   }
   if (response.status === 204) return null;
   return response.json();
-}
-export async function probe({ record = false } = {}) {
-  try {
-    await api("/session", { method: record ? "POST" : "GET" });
-    return "ok";
-  } catch (error) {
-    if (error.status === 401) return "token";
-    if (error.status === 429) return "locked";
-    if (error.status === 503) return "config";
-    return "offline";
-  }
 }
 export const formatBytes = (n) => {
   if (n == null) return "—";

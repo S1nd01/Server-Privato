@@ -42,7 +42,7 @@ sudo mount --make-rshared /
 
 ## Chi può fare il backup
 
-Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, pulisci, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. **Oggi `require_admin` non distingue ancora i ruoli**: l'accesso al pannello è con un solo token, quindi chi entra è amministratore. Il vincolo diventa effettivo quando arriveranno gli utenti con ruoli.
+Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, pulisci, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. Anche la consultazione dei backup è riservata all’admin.
 
 ## Pulizia delle copie vecchie
 

@@ -38,5 +38,5 @@ export const COPY = {
   title: "Il tuo server di casa, sotto controllo",
   subtitle: "Film, foto, password e download su un unico server privato. Accendi, spegni e tieni d'occhio ogni servizio da un solo pannello, anche fuori casa.",
   primary: "Entra nel pannello",
-  secondary: "Hai perso il token?",
+  secondary: "Hai dimenticato la password?",
 };

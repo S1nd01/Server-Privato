@@ -79,16 +79,8 @@ if ! grep -qE '^TS_AUTHKEY=.+' .env; then
   fi
 fi
 
-# ---------------------------------------------------------------- 5. token del pannello
-say "5/6 Token del pannello"
-if grep -qE '^API_TOKEN_HASH=sha256:[0-9a-f]{64}$' .env; then
-  echo "Token gia' impostato: lo lascio."
-else
-  ./src/scripts/gen-api-token.sh
-  echo
-  printf "Hai copiato il token? Premi Invio per continuare "
-  read -r _ || true
-fi
+say "5/6 Account del pannello"
+echo "Dopo l’avvio, crea l’admin con: docker compose exec backend python -m app.accounts"
 
 # ---------------------------------------------------------------- 6. avvio
 say "6/6 Avvio i servizi (la prima volta scarica alcuni GB: puo' volerci un quarto d'ora)"

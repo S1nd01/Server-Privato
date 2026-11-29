@@ -1,14 +1,4 @@
-"""Autenticazione del pannello con token nell'header X-API-Token.
-
-- In `.env` si conserva solo l'HASH del token (API_TOKEN_HASH=sha256:<hex>), mai il token in chiaro.
-  Il token e' casuale a 256 bit: per questo basta SHA-256 (lo "stretching" serve per password umane,
-  qui costerebbe solo CPU a chi manda richieste sbagliate). Si genera con src/scripts/gen-api-token.sh.
-- Il token viene letto SOLO dall'header: mai da URL/query (finirebbe in log e cronologia).
-- Formato rigido (solo [A-Za-z0-9_-], 32-128 caratteri): qualsiasi altra cosa e' rifiutata
-  senza essere elaborata ne' riportata nei messaggi d'errore.
-- Confronto a tempo costante; dopo troppi errori da uno stesso client risposta 429.
-- Compatibilita': se c'e' solo API_TOKEN (vecchio, in chiaro) viene confrontato comunque come hash.
-"""
+"""Autorizzazione del pannello e compatibilità temporanea prima della migrazione."""
 
 import hashlib
 import hmac
@@ -19,6 +9,8 @@ from collections import deque
 from threading import Lock
 
 from fastapi import HTTPException, Request
+
+from . import accounts
 
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 HASH_RE = re.compile(r"[0-9a-f]{64}")
@@ -87,5 +79,46 @@ def require_token(request: Request) -> None:
     raise HTTPException(401, "Token mancante o errato")
 
 
-# Con un token unico, ogni sessione autenticata ha i permessi amministrativi.
-require_admin = require_token
+def check_browser_write(request):
+    if request.headers.get("x-homeserver-request") != "1":
+        raise HTTPException(403, "Richiesta del pannello non valida")
+
+
+def require_access(request: Request):
+    path = request.url.path
+    method = request.method
+    if path == "/api/health":
+        return
+    if path == "/api/session/login" and method == "POST":
+        check_browser_write(request)
+        return
+
+    user = accounts.current(request.cookies.get(accounts.COOKIE))
+    if user is None:
+        if not accounts.admin_exists():
+            legacy_configured = os.environ.get("API_TOKEN_HASH") or os.environ.get("API_TOKEN")
+            if path != "/api/session/logout" and not path.startswith("/api/users") and (
+                request.headers.get("x-api-token") or legacy_configured
+            ):
+                require_token(request)
+                request.state.user = {"id": None, "username": "admin", "role": "admin"}
+                return
+            if path != "/api/session" and not legacy_configured:
+                raise HTTPException(503, "Crea l’account admin dal terminale del server.")
+        raise HTTPException(401, "Accedi al pannello")
+
+    request.state.user = user
+    if method not in ("GET", "HEAD", "OPTIONS"):
+        check_browser_write(request)
+    if user["role"] == "admin":
+        return
+    if (method == "GET" and path in {"/api/session", "/api/services"}) or (
+        method == "POST" and path == "/api/session/logout"
+    ):
+        return
+    raise HTTPException(403, "Operazione riservata all’amministratore")
+
+
+def require_admin(request: Request):
+    if not getattr(request.state, "user", None) or request.state.user["role"] != "admin":
+        raise HTTPException(403, "Operazione riservata all’amministratore")

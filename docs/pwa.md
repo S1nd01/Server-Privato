@@ -7,17 +7,17 @@ Il pannello è una PWA: si installa e si apre a schermo intero come un'app, con 
 ## Android (Chrome)
 
 1. Accendi Tailscale sul telefono.
-2. Apri `https://<nome>.ts.net`, inserisci il token.
+2. Apri `https://<nome>.ts.net`, accedi con username e password.
 3. Menu (tre puntini), *Installa app* (o *Aggiungi a schermata Home*). Oppure sezione Rete del pannello, pulsante *Installa l'app*.
 
 ## iPhone (Safari)
 
-1. Accendi Tailscale, apri l'indirizzo in **Safari** e inserisci il token.
+1. Accendi Tailscale, apri l'indirizzo in **Safari** e accedi con username e password.
 2. Tasto Condividi, *Aggiungi alla schermata Home*.
 
-## Token
+## Sessione
 
-All'accesso spunta *Ricorda su questo dispositivo* per non reinserirlo ogni volta (è salvato solo nel telefono; usalo se il telefono ha il blocco schermo). *Esci da questo dispositivo* (sezione Rete) lo cancella.
+Il browser mantiene una sessione per 12 ore. Usa **Esci dal pannello** per terminarla.
 
 ## Offline
 

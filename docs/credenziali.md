@@ -7,7 +7,7 @@ Hai dimenticato una password del server? Il recupero si fa **dal terminale del s
 ```
 
 Nel pannello la scheda **Accessi** elenca ogni credenziale, dove sta e il comando da copiare. Il pannello **non** mostra e **non** reimposta nessuna password, per scelta:
-chi ruba il token del pannello (che comanda Docker) non deve ottenere anche tutto il resto. Il recupero richiede di essere davanti al server, cioè di essere tu.
+chi compromette l’accesso amministrativo del pannello (che comanda Docker) non deve ottenere anche tutto il resto. Il recupero richiede di essere davanti al server, cioè di essere tu.
 
 Non lanciare lo script con `sudo`: i file dei dati devono restare tuoi. Le password nuove si mostrano **una volta sola**: salvale nel password manager.
 
@@ -15,7 +15,7 @@ Non lanciare lo script con `sudo`: i file dei dati devono restare tuoi. Le passw
 
 | Credenziale | Dove sta | Recupero |
 |---|---|---|
-| **Token del pannello** | solo l'hash nel `.env` | `recupera-credenziali.sh pannello`: ne genera uno nuovo, il vecchio smette di funzionare |
+| **Password admin del pannello** | hash Argon2id nel database del pannello | `recupera-credenziali.sh pannello`: reimposta la password e revoca le sessioni admin |
 | **Pi-hole** | in chiaro nel `.env` | `mostra pihole` per rileggerla, `pihole` per sceglierne una nuova |
 | **Immich, amministratore** | database di Immich | `immich`: password casuale nuova |
 | **Immich, database** | in chiaro nel `.env` | `mostra immich-db` (non è la password con cui entri; se Immich non parte: `fix-immich-db.sh`) |
@@ -41,7 +41,7 @@ Non lanciare lo script con `sudo`: i file dei dati devono restare tuoi. Le passw
 
 ## Se non entri più nel pannello
 
-È il caso più comune: il token si prova a rileggere e non si può, perché sul server c'è solo il suo hash. Dalla schermata di accesso, «Hai perso il token?» ripete la procedura:
+Per reimpostare la password admin dal terminale sul Dell:
 
 ```bash
 cd cartella-del-progetto

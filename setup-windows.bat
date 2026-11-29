@@ -132,7 +132,7 @@ wsl -d %DISTRO% -e docker ps --format "table {{.Names}}\t{{.Status}}"
 
 echo.
 echo ============================================================================
-echo  FATTO.  Pannello:  http://localhost:8088   ^(token mostrato prima^)
+echo  FATTO.  Pannello:  http://localhost:8088   ^(crea l'account admin dalla console WSL^)
 echo  Il progetto e' in Ubuntu: \\wsl$\%DISTRO%\home\%WSLUSER%\homeserver
 echo  Telefono: segui docs\tailscale.md
 echo  Se un servizio non risulta "Up" qui sopra, aspetta un minuto e riprova:

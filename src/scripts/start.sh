@@ -6,10 +6,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ./src/scripts/sync-env.sh
-if ! grep -qE '^API_TOKEN_HASH=sha256:[0-9a-f]{64}$' .env; then
-  echo
-  echo "Il pannello non ha ancora un token di accesso: ./src/scripts/gen-api-token.sh (poi riavvia con questo comando)."
-fi
 compose=(docker compose)
 if [ "$#" -eq 0 ]; then
   data_dir="$(sed -n 's/^DATA_DIR=//p' .env)"

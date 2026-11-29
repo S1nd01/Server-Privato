@@ -9,10 +9,11 @@ terminale del server, a cui arriva solo il proprietario.
 Nessun valore segreto compare mai nella risposta: solo testi fissi e booleani.
 """
 
-import os
 from pathlib import Path
 
 from fastapi import APIRouter
+
+from . import accounts
 
 router = APIRouter(prefix="/api/access", tags=["accessi"])
 
@@ -24,10 +25,10 @@ SCRIPT = "./src/scripts/recupera-credenziali.sh"
 #           "impossibile" = non esiste modo di recuperarla (per scelta di progetto)
 CATALOG = [
     {
-        "id": "pannello", "name": "Token del pannello",
-        "where": "Nel .env c'è solo l'hash: il token non si può rileggere.",
+        "id": "pannello", "name": "Password admin del pannello",
+        "where": "Nel database del pannello è conservato solo l’hash Argon2id.",
         "recovery": "reimposta", "command": f"{SCRIPT} pannello",
-        "note": "Genera un token nuovo e riavvia il backend. Il vecchio smette di funzionare su tutti i dispositivi.",
+        "note": "Reimposta la password admin e revoca le relative sessioni.",
     },
     {
         "id": "pihole", "name": "Pi-hole",
@@ -125,7 +126,7 @@ CATALOG = [
 def _checks() -> dict[str, bool]:
     """Cio' che si puo' sapere senza leggere segreti. Mancante = nessun controllo possibile."""
     out: dict[str, bool] = {}
-    out["pannello"] = bool(os.environ.get("API_TOKEN_HASH", "").strip() or os.environ.get("API_TOKEN", ""))
+    out["pannello"] = accounts.admin_exists()
     try:
         out["restic"] = RESTIC_PASS.stat().st_size >= 20   # lo stesso minimo che pretende sync-env.sh
     except OSError:

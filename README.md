@@ -126,8 +126,8 @@ Spazio: circa 30 GB più 1,3 volte le tue foto. I film e le serie occupano quant
 ### Linux
 
 ```bash
-./src/scripts/gen-api-token.sh   # token del pannello: mostrato una sola volta, copialo
 ./src/scripts/start.sh           # prepara .env e cartelle, poi avvia i container
+docker compose exec backend python -m app.accounts  # crea l’admin al primo avvio
 ```
 
 ### Windows (con WSL)
@@ -152,12 +152,11 @@ setup-windows.bat                      solo Windows: installa WSL/Ubuntu, poi ch
    ├─ 2. installa Docker se manca
    ├─ 3. sync-env.sh                   .env, cartelle in data/, passphrase dei backup
    ├─ 4. chiave Tailscale              la chiede e la scrive nel .env
-   ├─ 5. gen-api-token.sh              token del pannello (se non c'è già)
+   ├─ 5. istruzioni per creare l’account admin dopo l’avvio
    └─ 6. docker compose up -d --build  NON chiama start.sh: post-avvio.sh e riapplica-stato.sh vanno poi a mano
 
 src/scripts/start.sh                   ogni avvio successivo: costruisce e avvia tutto
 ├─ 1. sync-env.sh                      aggiorna .env e cartelle (si può rilanciare quando vuoi)
-├─ 2. avviso se manca il token         → gen-api-token.sh, poi di nuovo start.sh
 ├─ 3. docker compose up -d --build --remove-orphans
 ├─ 4. post-avvio.sh                    chiavi di Radarr/Sonarr per Recyclarr e chiave del hub Beszel
 ├─ 5. docker compose --profile telegram up -d ntfy-telegram   solo se telegram-setup.sh è già stato fatto
@@ -168,7 +167,7 @@ Gli script che lanci **a mano**, quando serve:
 
 | Script | Quando | Prima serve |
 |---|---|---|
-| `gen-api-token.sh` | primo avvio, o per ruotare il token (poi `docker compose up -d backend`) | `.env` |
+| `recupera-credenziali.sh pannello` | crea l’admin o reimposta la sua password | backend avviato |
 | `post-avvio.sh` | se `start.sh` ha detto che Recyclarr o Beszel non erano pronti: rilancialo dopo qualche minuto | servizi avviati |
 | `telegram-setup.sh` | una volta, per il ponte Telegram ([guida](docs/telegram.md)) | `start.sh`, ntfy acceso |
 | `backup-disco.sh` | una volta, per mettere l'archivio Restic su un disco esterno ([guida](docs/restic.md)) | `start.sh`, disco montato |
@@ -184,7 +183,7 @@ Gli script che lanci **a mano**, quando serve:
 
 ### Dopo l'avvio
 
-1. Apri il pannello su http://localhost:8088 e inserisci il token.
+1. Apri il pannello su http://localhost:8088 e accedi come `admin`. Per creare gli account standard e assegnare i servizi, apri **Utenti**. [Guida agli account](docs/account.md).
 2. Sezione **Backup**: collega il disco esterno e lancia `./src/scripts/backup-disco.sh`, poi *Prepara l'archivio* (una volta sola). Senza disco l'archivio resta in `data/backups/restic`.
 3. Configura Tailscale: [tailscale.md](docs/tailscale.md).
 4. Crea gli amministratori dei servizi, nell'ordine che preferisci:
@@ -253,9 +252,9 @@ Attenzione:
 Obiettivo realistico: un server in casa, raggiungibile da fuori **solo** via Tailscale. Dettagli in [security.md](docs/security.md).
 
 - **Nessuna porta aperta** sul router. Le porte dei servizi stanno tutte su `127.0.0.1`; solo Jellyfin e Seerr possono essere aperti alla rete di casa (`LAN_BIND_ADDR`).
-- **Socket Docker:** equivale a root. Lo montano per intero Portainer (solo su richiesta, profilo `admin-tools`) e l'agente Beszel. Il pannello passa da `docker-gate`, un filtro che guarda anche il corpo delle richieste (nessun container arbitrario, due `exec` fissi); Diun e Autoheal da due proxy a permessi minimi. Le porte restano sempre locali e il pannello richiede un token.
+- **Socket Docker:** equivale a root. Lo montano per intero Portainer (solo su richiesta, profilo `admin-tools`) e l'agente Beszel. Il pannello passa da `docker-gate`, un filtro che guarda anche il corpo delle richieste (nessun container arbitrario, due `exec` fissi); Diun e Autoheal da due proxy a permessi minimi. Le porte restano sempre locali e il pannello richiede un account.
 - **Reti separate:** ogni gruppo di servizi ha la sua rete ([reti.md](docs/reti.md)): i download non vedono Vaultwarden, Jellyfin, i database né il pannello.
-- **Token del pannello:** 256 bit casuali, nel `.env` c'è solo l'hash SHA-256. Letto solo dall'header, confronto a tempo costante, blocco dopo 10 errori al minuto.
+- **Account del pannello:** password con hash Argon2id, sessioni revocabili e permessi distinti per admin e standard.
 - **Pannello web:** CSP rigida, niente script o stili inline, `X-Frame-Options: DENY`. Unica apertura: il video della schermata iniziale ([dettagli](docs/security.md#schermata-iniziale-e-video-esterno)).
 - **Pannelli pubblicati da Tailscale:** Radarr, Sonarr e Prowlarr vedono le richieste come locali, quindi l'autenticazione obbligatoria va impostata in ciascuno. ntfy è in `deny-all`.
 - **Unmanic** non ha nessuna autenticazione (e Maintainerr, di serie, nemmeno): le porte sono su `127.0.0.1` e da fuori si arriva solo da Tailscale. Non aprirle in LAN.
@@ -285,7 +284,7 @@ Il `.env` lo gestisce `sync-env.sh`. Le variabili che può avere senso cambiare:
 | `TS_HOSTNAME`, `TS_AUTHKEY`, `TS_ROUTES` | Nome del server in Tailscale, chiave per il primo accesso, IP da pubblicare per usare Pi-hole fuori casa |
 | `RECYCLARR_SCHEDULE`, `RADARR_API_KEY`, `SONARR_API_KEY` | Orario di Recyclarr e chiavi API (le scrive `post-avvio.sh`) |
 | `BESZEL_KEY`, `BESZEL_APP_URL` | Chiave pubblica del hub per l'agente (la scrive `post-avvio.sh`) e indirizzo `.ts.net` del hub |
-| `API_TOKEN_HASH` | Hash del token del pannello (lo scrive `gen-api-token.sh`) |
+| `API_TOKEN_HASH` | Solo migrazione del vecchio accesso. Vedi [account.md](docs/account.md). |
 | `IMMICH_DB_PASSWORD` | Password del database di Immich: scegli lettere e numeri **prima** del primo avvio |
 | `VW_DOMAIN`, `VW_SIGNUPS`, `ADMIN_TOKEN` | Indirizzo `.ts.net` di Vaultwarden, registrazioni aperte o chiuse, pannello `/admin` |
 | `NTFY_BASE_URL` | Indirizzo `.ts.net` di ntfy per l'app sul telefono |
@@ -326,12 +325,12 @@ Le immagini usano spesso `latest`: leggi le note di rilascio prima di aggiornare
 
 ## API
 
-Le rotte protette richiedono l'header `X-API-Token`. Con un token mancante o errato rispondono `401`. Se il server non ha configurato un token valido rispondono `503`.
+Le rotte protette richiedono una sessione valida. Il backend risponde con `401` se manca la sessione e con `403` se il ruolo non consente l’operazione. Vedi [account.md](docs/account.md) per la migrazione.
 
 | Metodo | Path | Descrizione |
 |---|---|---|
-| GET | `/api/health` | stato del backend, sempre senza token |
-| GET | `/api/session` | verifica il token senza contattare Docker |
+| GET | `/api/health` | stato del backend, sempre pubblico |
+| GET | `/api/session` | restituisce username e ruolo senza contattare Docker |
 | GET | `/api/services` · `/api/services/{id}` | stato dei gruppi di servizi (`immich`, `immich-ml`, `jellyfin`, `seerr`, `maintainerr`, `download`, `vaultwarden`, `pihole`, `uptime-kuma`, `ntfy`, `beszel`, `portainer`, `manutenzione`, `compressione`, `tailscale`) |
 | POST | `/api/services/{id}/start` · `stop` · `restart` | azione su un gruppo |
 | GET | `/api/modes` | le modalità del pannello (Risparmio, Normale) |

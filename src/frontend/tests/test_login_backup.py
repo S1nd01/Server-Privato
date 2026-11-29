@@ -7,7 +7,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
-TOKEN = "x" * 32
+PASSWORD = "passphrase riservata per il browser"
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def frontend_url():
 
 def test_login_backup_e_controlli(frontend_url):
     payloads = {
-        "/api/session": {"ok": True},
+        "/api/session": {"username": "admin", "role": "admin"},
         "/api/services": [{
             "id": "jellyfin", "name": "Jellyfin", "can_stop": True,
             "status": "running", "containers": [{"name": "jellyfin", "status": "running"}],
@@ -55,10 +55,18 @@ def test_login_backup_e_controlli(frontend_url):
         },
     }
 
+    active = False
+
     def api(route):
+        nonlocal active
         path = route.request.url.removeprefix(frontend_url).split("?", 1)[0]
-        if route.request.headers.get("x-api-token") != TOKEN:
-            route.fulfill(status=401, json={"detail": "Token non valido"})
+        if path == "/api/session/login":
+            assert route.request.post_data_json == {"username": "admin", "password": PASSWORD}
+            assert route.request.headers["x-homeserver-request"] == "1"
+            active = True
+            route.fulfill(json=payloads["/api/session"])
+        elif not active:
+            route.fulfill(status=401, json={"detail": "Accedi al pannello"})
         elif path in payloads:
             route.fulfill(json=payloads[path])
         else:
@@ -69,7 +77,8 @@ def test_login_backup_e_controlli(frontend_url):
             page = browser.new_page(service_workers="block")
             page.route("**/api/**", api)
             page.goto(frontend_url)
-            page.get_by_label("Token API").fill(TOKEN)
+            page.get_by_label("Username").fill("admin")
+            page.get_by_label("Password", exact=True).fill(PASSWORD)
             page.get_by_role("button", name="Accedi", exact=True).click()
             page.get_by_role("navigation").get_by_text("Backup", exact=True).click()
             expect(page.get_by_text("Ultimo backup completo")).to_be_visible()
@@ -90,3 +99,29 @@ def test_login_backup_e_controlli(frontend_url):
             page.get_by_label("Comando").fill("accendi jellyfin")
             page.get_by_role("button", name="Esegui").click()
             expect(page.get_by_role("status")).to_have_text("jellyfin: completato")
+
+
+
+def test_standard_vede_solo_i_servizi(frontend_url):
+    requested = []
+
+    def api(route):
+        path = route.request.url.removeprefix(frontend_url)
+        requested.append(path)
+        if path == "/api/session":
+            route.fulfill(json={"username": "mattia", "role": "standard"})
+        elif path == "/api/services":
+            route.fulfill(json=[{"id": "jellyfin", "name": "Jellyfin", "status": "running",
+                                 "scheme": "http", "url_port": 8096}])
+        else:
+            route.fulfill(status=403)
+
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/api/**", api)
+            page.goto(frontend_url + "/#/controls")
+            expect(page.get_by_role("heading", name="I tuoi servizi")).to_be_visible()
+            expect(page.get_by_role("link", name="Apri Jellyfin")).to_have_attribute("href", "http://127.0.0.1:8096")
+            expect(page.get_by_role("navigation")).to_have_count(0)
+            assert set(requested) == {"/api/session", "/api/services"}

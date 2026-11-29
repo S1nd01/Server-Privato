@@ -6,14 +6,19 @@ import os
 from pathlib import Path
 from typing import Literal
 import sqlite3
+import time
 
 import anyio.to_thread
 
 from docker.errors import DockerException, NotFound
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from . import access, backup, desired, login_history, stats, tailscale
-from .auth import require_token
+from . import access, accounts, backup, desired, login_history, stats, tailscale
+from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
 
@@ -29,12 +34,19 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Homeserver API",
     version="0.5.0",
-    dependencies=[Depends(require_token)],
+    dependencies=[Depends(require_access)],
     lifespan=lifespan,
 )
 app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.method == "POST" and request.url.path in {"/api/session/login", "/api/users", "/api/host/reboot"}:
+        return JSONResponse({"detail": "Controlla i campi inseriti."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 def _snapshot(client) -> dict[str, str]:
@@ -91,8 +103,8 @@ def health():
 
 
 @app.get("/api/session")
-def session():
-    return {"ok": True}
+def session(request: Request):
+    return _public_user(request.state.user)
 
 
 @app.post("/api/session")
@@ -104,6 +116,71 @@ def login():
     return {"ok": True}
 
 
+def _public_user(user):
+    return {"username": user["username"], "role": user["role"]}
+
+
+class Credentials(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class StandardUser(Credentials):
+    services: list[str] = Field(max_length=len(accounts.ASSIGNABLE))
+
+
+def _check_password(request, username, password):
+    if _too_many_failures("password:" + _client_key(request), time.monotonic()):
+        raise HTTPException(429, "Troppi tentativi. Attendi un minuto.", headers={"Retry-After": "60"})
+    return accounts.verify_password(username, password)
+
+
+@app.post("/api/session/login")
+def login_with_password(body: Credentials, request: Request, response: Response):
+    if not accounts.admin_exists():
+        raise HTTPException(503, "Crea l’account admin dal terminale del server.")
+    user = _check_password(request, body.username, body.password)
+    token = accounts.new_session(user) if user else None
+    if not token:
+        raise HTTPException(401, "Username o password non validi")
+    accounts.logout(request.cookies.get(accounts.COOKIE))
+    response.set_cookie(accounts.COOKIE, token, max_age=accounts.SESSION_SECONDS,
+                        secure=True, httponly=True, samesite="strict", path="/api")
+    login()
+    return _public_user(user)
+
+
+@app.post("/api/session/logout", status_code=204)
+def logout(request: Request, response: Response):
+    accounts.logout(request.cookies.get(accounts.COOKIE))
+    response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
+
+
+@app.get("/api/users")
+def list_users():
+    return {
+        "users": accounts.list_standard(),
+        "services": [{"id": sid, "name": SERVICES[sid]["name"]} for sid in SERVICES if sid in accounts.ASSIGNABLE],
+    }
+
+
+@app.post("/api/users", status_code=201)
+def create_user(body: StandardUser):
+    try:
+        accounts.save_user(body.username, body.password, services=body.services)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "Username già in uso") from exc
+    return {"username": accounts.normalize_username(body.username)}
+
+
+@app.delete("/api/users/{username}", status_code=204)
+def delete_user(username: str):
+    if not accounts.delete_standard(username):
+        raise HTTPException(404, "Account standard sconosciuto")
+
+
 @app.get("/api/session/history")
 def session_history():
     try:
@@ -113,7 +190,17 @@ def session_history():
 
 
 @app.get("/api/services")
-def list_services():
+def list_services(request: Request):
+    user = request.state.user
+    if user["role"] == "standard":
+        granted = accounts.grants(user["id"])
+        if not granted:
+            return []
+        states = _snapshot(_client())
+        return [
+            {**_service_status(states, sid), "containers": [], "can_stop": False}
+            for sid in SERVICES if sid in granted
+        ]
     states = _snapshot(_client())
     return [_service_status(states, sid) for sid in SERVICES]
 
@@ -211,16 +298,24 @@ def reboot_status():
     return {"enabled": os.environ.get("PANEL_HOST_REBOOT") == "1"}
 
 
+class RebootConfirmation(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 @app.post("/api/host/reboot", status_code=202)
-def request_reboot():
+def request_reboot(request: Request, body: RebootConfirmation | None = None):
     if not reboot_status()["enabled"]:
         raise HTTPException(409, "Riavvio host disabilitato")
+    user = request.state.user
+    if user["id"] is not None and (body is None or not _check_password(request, user["username"], body.password)):
+        raise HTTPException(403, "Password di conferma non valida")
     try:
         _REBOOT_REQUEST.touch(mode=0o600, exist_ok=False)
     except FileExistsError as exc:
         raise HTTPException(409, "Riavvio già richiesto") from exc
     except OSError as exc:
         raise HTTPException(503, "Impossibile registrare la richiesta di riavvio") from exc
+    logging.getLogger(__name__).warning("Riavvio del server richiesto da %s", user["username"])
     return {"accepted": True}
 
 

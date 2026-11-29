@@ -18,6 +18,8 @@ export default function Controls({ services, onChanged }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [canReboot, setCanReboot] = useState(false);
+  const [confirmReboot, setConfirmReboot] = useState(false);
+  const [rebootPassword, setRebootPassword] = useState("");
   const target = targets.find((item) => item.name === selected) || targets[0];
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export default function Controls({ services, onChanged }) {
     return `/services/${encodeURIComponent(item.service.id)}/containers/${encodeURIComponent(item.name)}`;
   }
 
-  async function run(verb, names = [], filter = level) {
+  async function run(verb, names = [], filter = level, password = "") {
     if (busy) return;
     setMessage("");
     setError("");
@@ -43,7 +45,10 @@ export default function Controls({ services, onChanged }) {
         setError("Riavvio del server disabilitato. Vedi la guida Controlli.");
         return;
       }
-      if (!window.confirm("Riavviare il server? Perderai temporaneamente la connessione.")) return;
+      if (!password) {
+        setConfirmReboot(true);
+        return;
+      }
     } else {
       if (!items.length || items.some((item) => !item)) {
         setError("Indica uno o più container presenti nel pannello.");
@@ -64,8 +69,9 @@ export default function Controls({ services, onChanged }) {
     setBusy(true);
     try {
       if (reboot) {
-        await api("/host/reboot", { method: "POST" });
+        await api("/host/reboot", { method: "POST", json: { password } });
         setCanReboot(false);
+        setConfirmReboot(false);
         setMessage("Richiesta registrata. La connessione potrebbe interrompersi.");
       } else if (verb === "log") {
         const result = await api(path(items[0]) + "/logs");
@@ -88,6 +94,7 @@ export default function Controls({ services, onChanged }) {
     } catch (failure) {
       setError(failure.message);
     } finally {
+      if (reboot) setRebootPassword("");
       setBusy(false);
     }
   }
@@ -132,6 +139,22 @@ export default function Controls({ services, onChanged }) {
         </details>
         <button type="button" className="button danger" disabled={busy || !canReboot}
           onClick={() => run("riavvia", ["server"])}>Riavvia server</button>
+        {confirmReboot && canReboot && (
+          <form className="confirm-box" onSubmit={(event) => {
+            event.preventDefault();
+            run("riavvia", ["server"], level, rebootPassword);
+          }}>
+            <p>Durante il riavvio perderai temporaneamente la connessione.</p>
+            <label htmlFor="reboot-password">Password di amministratore</label>
+            <input id="reboot-password" type="password" autoComplete="current-password" required
+              value={rebootPassword} onChange={(event) => setRebootPassword(event.target.value)} />
+            <button className="button danger" disabled={busy}>Conferma riavvio</button>
+            <button type="button" className="button subtle" disabled={busy} onClick={() => {
+              setConfirmReboot(false);
+              setRebootPassword("");
+            }}>Annulla</button>
+          </form>
+        )}
         {!canReboot && <p className="muted-copy">Il riavvio richiede la configurazione del servizio host.</p>}
         {message && <p role="status">{message}</p>}
         {error && <p role="alert" className="warning-box">{error}</p>}

@@ -15,7 +15,7 @@ Usa i nomi indicati dal selettore. Un comando su più container restituisce un e
 
 ## Riavvio facoltativo su Linux con systemd
 
-Abilitalo solo se chi possiede il token amministrativo può anche riavviare il computer. Il backend scrive una richiesta vuota nel volume del pannello. Systemd sul computer osserva quel file ed esegue una sola operazione fissa. Il percorso deve essere quello effettivamente montato da Compose come `/data/panel`. Usa un percorso assoluto semplice, senza spazi o caratteri speciali, negli esempi di seguito.
+Abilitalo solo se chi ha l’account admin può anche riavviare il computer. Il backend scrive una richiesta vuota nel volume del pannello. Systemd sul computer osserva quel file ed esegue una sola operazione fissa. Il percorso deve essere quello effettivamente montato da Compose come `/data/panel`. Usa un percorso assoluto semplice, senza spazi o caratteri speciali, negli esempi di seguito.
 
 Come amministratore del computer, crea `/etc/systemd/system/homeserver-reboot.path`:
 
@@ -46,6 +46,6 @@ ExecStart=/usr/bin/systemctl --no-block reboot
 
 Prima di attivare l’unità, controlla che il percorso corrisponda a `DATA_DIR/panel` e che il file `reboot.request` sia assente. Un file già presente attiverebbe il riavvio all’avvio dell’unità. Poi esegui `sudo systemctl daemon-reload` e `sudo systemctl enable --now homeserver-reboot.path`. Imposta `PANEL_HOST_REBOOT=1` in `.env` e ricrea il backend con `docker compose up -d --build backend`.
 
-Dalla GUI, **Richiesta registrata** indica che il backend ha scritto il file. Puoi consultare l’esito sul computer con `journalctl -u homeserver-reboot.service`.
+Dalla GUI, conferma inserendo la password admin. **Richiesta registrata** indica che il backend ha scritto il file. Puoi consultare l’esito sul computer con `journalctl -u homeserver-reboot.service`.
 
 Per disattivare la funzione, disabilita l’unità con `sudo systemctl disable --now homeserver-reboot.path`, rimuovi un eventuale file di richiesta rimasto e ripristina `PANEL_HOST_REBOOT=0` prima di ricreare il backend.

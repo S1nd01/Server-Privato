@@ -6,7 +6,8 @@ import React, {
   useState,
 } from "react";
 import { HashRouter, useLocation, useNavigate } from "react-router-dom";
-import { api, clearToken, getToken, probe } from "./api.js";
+import { api } from "./api.js";
+import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
 import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
@@ -15,6 +16,7 @@ import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
 import Welcome from "./Welcome.jsx";
 
 const NAV = [
+  { id: "users", label: "Utenti" },
   { id: "controls", label: "Controlli" },
   { id: "backup", label: "Backup" },
   { id: "network", label: "Rete" },
@@ -59,7 +61,9 @@ function DashboardApp() {
     },
     [navigateTo],
   );
-  const [authenticated, setAuthenticated] = useState(false);
+  const [user, setUser] = useState(null);
+  const authenticated = Boolean(user);
+  const admin = user?.role === "admin";
   const [checking, setChecking] = useState(true);
   const [authMessage, setAuthMessage] = useState("");
   const [services, setServices] = useState([]);
@@ -160,27 +164,14 @@ function DashboardApp() {
 
   useEffect(() => {
     let alive = true;
-    probe()
-      .then((result) => {
+    api("/session")
+      .then((session) => {
+        if (alive) setUser(session);
+      })
+      .catch((error) => {
         if (!alive) return;
-        if (result === "ok") {
-          setAuthenticated(true);
-          setAuthMessage("");
-        } else if (result === "token") {
-          if (getToken()) {
-            clearToken();
-            setAuthMessage("Il token salvato non è valido.");
-          } else setWelcome(true);
-        } else if (result === "locked")
-          setAuthMessage(
-            "Troppi tentativi. Attendi un minuto prima di riprovare.",
-          );
-        else if (result === "config")
-          setAuthMessage("Configura il token sul server e riavvia il backend.");
-        else
-          setAuthMessage(
-            "Server non raggiungibile: puoi comunque inserire il token.",
-          );
+        if (error.status === 401) setWelcome(true);
+        else setAuthMessage(error.message);
       })
       .finally(() => {
         if (alive) setChecking(false);
@@ -193,16 +184,16 @@ function DashboardApp() {
   useEffect(() => {
     if (!authenticated) return;
     const onLost = () => {
-      clearToken();
-      setAuthenticated(false);
-      setAuthMessage("Sessione scaduta. Inserisci nuovamente il token.");
+      setUser(null);
+      setServices([]);
+      setAuthMessage("Sessione scaduta. Accedi di nuovo.");
     };
     window.addEventListener("hs:auth-lost", onLost);
     return () => window.removeEventListener("hs:auth-lost", onLost);
   }, [authenticated]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!admin) return;
     let alive = true;
     const run = async (full) => {
       if (document.hidden || !alive) return;
@@ -228,7 +219,7 @@ function DashboardApp() {
       window.clearInterval(statsTimer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [authenticated, refresh]);
+  }, [admin, refresh, loadStats]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator && window.isSecureContext) {
@@ -251,11 +242,11 @@ function DashboardApp() {
   }, []);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!admin) return;
     api("/modes")
       .then(setModes)
       .catch(() => setModes([]));
-  }, [authenticated]);
+  }, [admin]);
 
   async function serviceAction(service, action) {
     if (busyServices.has(service.id)) return;
@@ -325,11 +316,16 @@ function DashboardApp() {
     else navigateTo("/services");
   }
 
-  function logout() {
-    clearToken();
-    setAuthenticated(false);
-    setAuthMessage("");
-    navigateTo("/services");
+  async function logout() {
+    try {
+      await api("/session/logout", { method: "POST" });
+      setUser(null);
+      setServices([]);
+      setAuthMessage("");
+      navigateTo("/services");
+    } catch (error) {
+      notify(error.message);
+    }
   }
 
   const active = services.filter((s) => s.status === "running").length;
@@ -352,12 +348,16 @@ function DashboardApp() {
       <Login
         help={help}
         message={authMessage}
-        onLogin={() => {
+        onLogin={(session) => {
           setAuthMessage("");
-          setAuthenticated(true);
+          setUser(session);
+          setWelcome(false);
         }}
       />
     );
+
+  if (!admin)
+    return <StandardServices key={user.username} username={user.username} onLogout={logout} logoutError={toast} />;
 
   return (
     <div className="app-shell">
@@ -488,6 +488,7 @@ function DashboardApp() {
               installPrompt={installPrompt}
             />
           )}
+          {page === "users" && <AccountPage />}
           {page === "access" && <AccessPage data={access} />}
           <footer className="homeserver-footer">
             <button className="text-button" onClick={logout}>

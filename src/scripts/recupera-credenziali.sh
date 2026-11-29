@@ -72,10 +72,7 @@ case "$cmd" in
     ;;
 
   pannello)
-    confirm "Genero un nuovo token per il pannello? Il vecchio smette di funzionare su tutti i dispositivi."
-    ./src/scripts/gen-api-token.sh
-    docker compose up -d backend
-    echo "Backend riavviato con il nuovo token. Nei dispositivi gia' collegati il pannello chiedera' di inserirlo di nuovo."
+    docker compose exec backend python -m app.accounts
     ;;
 
   pihole)
