@@ -66,7 +66,7 @@ services:
       # percorsi HOST (per i container figli lanciati dal backend)
       HOST_DATA_DIR: ${DATA_DIR:?Percorsi non inizializzati - lancia ./src/scripts/start.sh oppure ./src/scripts/sync-env.sh}
       HOST_PHOTOS_DIR: ${DATA_DIR}/photos
-      RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic:latest}
+      RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
       # Disco esterno per l'archivio (src/scripts/backup-disco.sh); vuoti = archivio locale in data/backups
@@ -111,7 +111,7 @@ services:
 
   # ---------- Tailscale: accesso da fuori casa, in HTTPS ----------
   tailscale:
-    image: ${TAILSCALE_IMAGE:-tailscale/tailscale:latest}
+    image: ${TAILSCALE_IMAGE:-tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4}
     container_name: tailscale
     logging: *logging
     oom_score_adj: -500
@@ -143,7 +143,9 @@ services:
 
   # ---------- Immich ----------
   immich-server:
-    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
+    mem_limit: ${IMMICH_SERVER_MEM:-0}
+    cpus: "${IMMICH_SERVER_CPUS:-0}"
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-v3.4.2}
     container_name: immich_server
     logging: *logging
     volumes:
@@ -152,7 +154,7 @@ services:
     environment:
       DB_HOSTNAME: immich_postgres
       DB_USERNAME: postgres
-      DB_PASSWORD: ${IMMICH_DB_PASSWORD}
+      DB_PASSWORD: ${IMMICH_DB_PASSWORD:?Configura la password Immich con src/scripts/sync-env.sh}
       DB_DATABASE_NAME: immich
       REDIS_HOSTNAME: immich_redis
     ports:
@@ -170,7 +172,7 @@ services:
     restart: unless-stopped
 
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-release}
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
     container_name: immich_machine_learning
     logging: *logging
     cpu_shares: 512
@@ -199,8 +201,18 @@ services:
     image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
     container_name: immich_postgres
     logging: *logging
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$POSTGRES_PASSWORD" in
+          ''|cambiami) echo "Configura una password per il database di Immich." >&2; exit 1 ;;
+        esac
+        exec /usr/local/bin/immich-docker-entrypoint.sh "$$@"
+      - --
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     environment:
-      POSTGRES_PASSWORD: ${IMMICH_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${IMMICH_DB_PASSWORD:?Configura la password Immich con src/scripts/sync-env.sh}
       POSTGRES_USER: postgres
       POSTGRES_DB: immich
       POSTGRES_INITDB_ARGS: "--data-checksums"
@@ -219,6 +231,8 @@ services:
 
   # ---------- Jellyfin ----------
   jellyfin:
+    mem_limit: ${JELLYFIN_MEM:-0}
+    cpus: "${JELLYFIN_CPUS:-0}"
     image: ${JELLYFIN_IMAGE:-jellyfin/jellyfin:latest}
     container_name: jellyfin
     logging: *logging
@@ -344,6 +358,8 @@ services:
     restart: unless-stopped
 
   qbittorrent:
+    mem_limit: ${QBITTORRENT_MEM:-0}
+    cpus: "${QBITTORRENT_CPUS:-0}"
     image: ${QBITTORRENT_IMAGE:-lscr.io/linuxserver/qbittorrent:latest}
     container_name: qbittorrent
     logging: *logging
@@ -497,6 +513,8 @@ services:
   # Browser headless che Prowlarr usa per gli indexer protetti da Cloudflare. Nessuna porta pubblicata: lo chiama solo Prowlarr
   # (http://flaresolverr:8191). Quando risolve una sfida usa parecchia RAM: se la memoria finisce e' il primo a essere fermato (oom_score_adj).
   flaresolverr:
+    mem_limit: ${FLARESOLVERR_MEM:-0}
+    cpus: "${FLARESOLVERR_CPUS:-0}"
     image: ghcr.io/flaresolverr/flaresolverr:latest
     container_name: flaresolverr
     logging: *logging
@@ -513,7 +531,7 @@ services:
   # Unica porta pubblicata: 127.0.0.1:8222 in HTTP, per aprire il vault dal server stesso se Tailscale non funziona
   # (localhost e' un contesto sicuro per il browser). Volutamente non segue BIND_ADDR: in LAN sarebbe HTTP in chiaro.
   vaultwarden:
-    image: ${VAULTWARDEN_IMAGE:-vaultwarden/server:latest}
+    image: ${VAULTWARDEN_IMAGE:-vaultwarden/server@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f}
     container_name: vaultwarden
     logging: *logging
     oom_score_adj: -500
@@ -747,7 +765,7 @@ services:
     environment:
       TZ: ${TZ}
       GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
-      RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic:latest}
+      RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
       HOST_DATA_DIR: ${DATA_DIR:?Percorsi non inizializzati - lancia ./src/scripts/start.sh oppure ./src/scripts/sync-env.sh}
@@ -773,7 +791,7 @@ services:
   # Limite da conoscere: CONTAINERS=1 permette di leggere i dettagli dei container, comprese le variabili d'ambiente (e quindi
   # eventuali password passate cosi'). Si toglie la scrittura, non la lettura.
   docker-proxy-ro:   # Diun: elenca i container e le immagini in uso
-    image: ${DOCKER_PROXY_IMAGE:-tecnativa/docker-socket-proxy:latest}
+    image: ${DOCKER_PROXY_IMAGE:-tecnativa/docker-socket-proxy@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047}
     container_name: docker-proxy-ro
     logging: *logging
     cpu_shares: 256
@@ -791,7 +809,7 @@ services:
     restart: unless-stopped
 
   docker-proxy-rw:   # Autoheal: elenca i container e riavvia quelli "unhealthy"
-    image: ${DOCKER_PROXY_IMAGE:-tecnativa/docker-socket-proxy:latest}
+    image: ${DOCKER_PROXY_IMAGE:-tecnativa/docker-socket-proxy@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047}
     container_name: docker-proxy-rw
     logging: *logging
     cpu_shares: 256
@@ -1107,7 +1125,7 @@ services:
   # Ripristino da backup:   docker compose run --rm restic snapshots
   #                         docker compose run --rm restic restore latest --target /restore
   restic:
-    image: ${RESTIC_IMAGE:-restic/restic:latest}
+    image: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
     profiles: ["tools"]
     environment:
       RESTIC_REPOSITORY: /repo

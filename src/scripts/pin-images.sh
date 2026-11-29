@@ -44,6 +44,7 @@ MAP=(
   PLEX_IMAGE:plex
   ROMM_IMAGE:romm
   ROMM_DB_IMAGE:romm-db
+  RESTIC_IMAGE:restic
 )
 
 # Valori ammessi nel .env: solo i caratteri di un riferimento a immagine (niente apici, spazi, simboli di shell)
@@ -57,14 +58,20 @@ echo "Immagini in uso e cosa verrebbe fissato:"
 for pair in "${MAP[@]}"; do
   var="${pair%%:*}"; ctr="${pair#*:}"
 
-  if ! ref="$(docker inspect -f '{{.Config.Image}}' "$ctr" 2>/dev/null)"; then
+  if [ "$ctr" = restic ]; then
+    ref="$(docker compose --profile tools config --images restic)" || exit 1
+  elif ! ref="$(docker inspect -f '{{.Config.Image}}' "$ctr" 2>/dev/null)"; then
     note "$var" "container '$ctr' non creato: salto"; continue
   fi
   case "$ref" in *@sha256:*) note "$var" "gia' fissata ($ref)"; continue ;; esac
 
   # repo senza tag (il ":" di una porta del registro sta prima dell'ultimo "/", quindi si toglie solo quello dopo)
   last="${ref##*/}"; repo="${ref%"$last"}${last%%:*}"
-  img_id="$(docker inspect -f '{{.Image}}' "$ctr")"
+  if [ "$ctr" = restic ]; then
+    img_id="$ref"
+  else
+    img_id="$(docker inspect -f '{{.Image}}' "$ctr")"
+  fi
   version="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$img_id" 2>/dev/null || true)"
   digest="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$img_id" 2>/dev/null | grep -F "${repo#docker.io/}@" | head -n1 || true)"
   [ -n "$digest" ] || digest="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$img_id" 2>/dev/null | head -n1 || true)"

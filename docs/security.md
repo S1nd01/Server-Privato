@@ -38,7 +38,7 @@ che Bitwarden/Vaultwarden cifrano già in AES-256 lato client con la tua passwor
 
 Limiti da conoscere: il token sta nel `sessionStorage` del browser (sparisce chiudendo la scheda) oppure, se spunti "Ricorda su questo dispositivo",
 nel `localStorage` (resta finché non esci dall'app: usalo solo su un telefono tuo e con blocco schermo). Uno script iniettato potrebbe leggerlo: per questo la CSP; e se qualcuno ottiene accesso al socket Docker o al tuo utente
-sul server, il token non serve più. Il limite dei tentativi è per client visto da nginx.
+sul server, il token non serve più. Il limite è per client visto da nginx. Il backend conserva al massimo 1024 client con tentativi falliti ed elimina le voci scadute quando raggiunge il limite.
 
 ## Rete
 
@@ -81,7 +81,7 @@ cambia nulla: limita il file del socket, non le richieste che ci passano sopra.
 **`docker-gate`** (`src/docker-gate/gate.py`, solo libreria standard) sostituisce il socket per il backend. Un proxy che filtra solo per percorso non basterebbe: il backend
 deve poter creare il container dei backup, e chi può creare *un* container qualsiasi può montare `/` e diventare root. Il filtro guarda quindi anche il **corpo** delle richieste:
 
-- avvio, arresto, riavvio, statistiche e log: solo sui container di `GATE_CONTAINERS` (che `check-config.py` obbliga a coincidere con `services.py`) e sul job di backup;
+- avvio, arresto, riavvio e statistiche per i container di `GATE_CONTAINERS` (allineati a `services.py` da `check-config.py`). I log passano solo per il job di backup;
 - creazione di container: solo l'immagine di Restic, solo i montaggi previsti (percorsi presi dalle variabili d'ambiente, con il loro modo `ro`/`rw`), nessun privilegio, nessuna rete diversa da quella di serie, solo comandi Restic su `/repo`; ogni container creato riceve l'etichetta `hs.gate=1`, con cui il filtro riconosce i propri;
 - `exec`: solo `/vaultwarden backup` in Vaultwarden e `tailscale status --json` in Tailscale; anche l'avvio di un exec già creato si verifica interrogando Docker;
 - tutto il resto (immagini, volumi, reti, eventi, build, copia di file, rimozione di altri container) riceve `403`.

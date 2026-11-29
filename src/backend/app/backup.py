@@ -15,11 +15,13 @@ operazione si controlla il file marcatore `.homeserver-backup`, che sta solo sul
 Il backend vede i montaggi fatti dopo il suo avvio perche' BACKUP_MOUNT_PARENT e' montata con propagazione rslave.
 """
 
+import fcntl
 import json
 import logging
 import os
 import re
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -93,6 +95,20 @@ class Busy(HTTPException):
         super().__init__(409, "C'è già un'operazione di backup in corso")
 
 
+@contextmanager
+def _archive_write_lock():
+    # Stesso inode usato da backup-remoto.sh sul volume persistente del pannello.
+    fd = os.open(STATE_FILE.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise Busy() from exc
+        yield
+    finally:
+        os.close(fd)
+
+
 def _int_env(name: str, default: int) -> int:
     try:
         return max(0, int(os.environ.get(name, "")))
@@ -102,7 +118,7 @@ def _int_env(name: str, default: int) -> int:
 
 def _cfg() -> dict:
     return {
-        "image": os.environ.get("RESTIC_IMAGE") or "restic/restic:latest",
+        "image": os.environ.get("RESTIC_IMAGE") or "restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4",
         "repo": os.environ.get("RESTIC_REPO_DIR", ""),
         "password": os.environ.get("RESTIC_PASSWORD_FILE", ""),
         "data": os.environ.get("HOST_DATA_DIR", ""),
@@ -241,14 +257,19 @@ def _remember_last(job: dict | None) -> None:
     if finished is None or finished.year < 2000:   # Docker mette 0001-01-01 se non e' ancora finito
         return
     state = _load_state()
-    known = _parse_ts(state.get("last_backup_at"))
+    partial = job["result"] == "warning" or bool(state.get("last_job_warnings"))
+    key = "last_partial_backup_at" if partial else "last_complete_backup_at"
+    known = _parse_ts(state.get(key))
     if known is None or finished > known:
-        state["last_backup_at"] = finished.isoformat()
+        state[key] = finished.isoformat()
         _save_state(state)
 
 
 def _last_backup_at(cfg: dict) -> datetime | None:
-    cands = [_parse_ts(_load_state().get("last_backup_at"))]
+    state = _load_state()
+    cands = [_parse_ts(state.get(key)) for key in (
+        "last_backup_at", "last_complete_backup_at", "last_partial_backup_at",
+    )]
     info = _disk_info(cfg)
     if info is None or info["present"]:
         cands.append(_repo_last_backup(cfg))
@@ -352,7 +373,7 @@ def _immich_dump_warnings() -> list[str]:
 
 def start_job(client, kind: str) -> dict:
     cfg = _cfg()
-    with _lock:
+    with _lock, _archive_write_lock():
         problems = _problems(cfg)
         if problems:
             raise HTTPException(409, "Backup non configurato: " + "; ".join(problems))
@@ -394,6 +415,10 @@ def start_job(client, kind: str) -> dict:
             previous.remove(force=True)
         except NotFound:
             pass
+        if kind == "backup":
+            state = _load_state()
+            state["last_job_warnings"] = warnings
+            _save_state(state)
         try:
             c = client.containers.run(
                 cfg["image"], cmd, name=JOB_NAME, detach=True,
@@ -403,10 +428,6 @@ def start_job(client, kind: str) -> dict:
             )
         except APIError as exc:
             raise HTTPException(502, f"Docker: {exc.explanation or exc}")
-        if kind == "backup":
-            state = _load_state()
-            state["last_job_warnings"] = warnings
-            _save_state(state)
         return {**_job_info(c), "warnings": warnings}
 
 
@@ -429,25 +450,39 @@ def job_logs(tail: int = 60):
     return {"logs": text.replace("\r", "\n")}
 
 
+def _verified_restore(cfg: dict) -> dict | None:
+    try:
+        value = json.loads((STATE_FILE.parent / "restore-verified.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get("repo") != cfg["repo"]:
+        return None
+    if not _parse_ts(value.get("at")) or not re.fullmatch(r"[0-9a-f]{8,64}", str(value.get("snapshot", ""))):
+        return None
+    return {"at": value["at"], "snapshot": value["snapshot"]}
+
+
 @router.get("/status")
 def status():
     cfg = _cfg()
     problems = _problems(cfg)
     job = None
-    try:
-        job = _current_job(get_client())
-    except Exception:  # noqa: BLE001 - lo stato si mostra anche se Docker non risponde
-        pass
     with _lock:
+        try:
+            job = _current_job(get_client())
+        except Exception:  # noqa: BLE001 - lo stato si mostra anche se Docker non risponde
+            pass
         _remember_last(job)
-        warnings = _load_state().get("last_job_warnings", [])
+        state = _load_state()
+        warnings = state.get("last_job_warnings", [])
     disk = _disk_info(cfg)
     usable = not problems and (disk is None or disk["present"])
     sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in SOURCES]
     if cfg["photos"]:
         sources.append({"path": "Foto esterne", "exists": LOCAL_PHOTOS.is_dir()})
     last = None if problems else _last_backup_at(cfg)
-    age = (datetime.now(timezone.utc) - last).days if last else None
+    complete = None if problems else _parse_ts(state.get("last_complete_backup_at"))
+    age = (datetime.now(timezone.utc) - complete).days if complete else None
     initialized = _initialized(cfg) if usable else None   # a disco scollegato non si sa
     return {
         "configured": not problems,
@@ -458,6 +493,9 @@ def status():
         "manual_only": True,
         "keep": cfg["keep"],
         "last_backup_at": last.isoformat() if last else None,
+        "last_complete_backup_at": complete.isoformat() if complete else None,
+        "last_partial_backup_at": state.get("last_partial_backup_at") if not problems else None,
+        "last_verified_restore": _verified_restore(cfg) if not problems else None,
         "age_days": age,
         "stale": bool(cfg["warn_days"] and not problems and initialized is not False and (age is None or age >= cfg["warn_days"])),
         "warn_days": cfg["warn_days"],

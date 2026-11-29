@@ -50,20 +50,33 @@ Anche la pulizia è manuale (pulsante **Pulisci copie vecchie**): tiene 7 copie 
 
 ## Cosa viene salvato
 
-`vaultwarden`, `immich/upload` (foto e i dump automatici del database), `pihole`, `jellyfin/config`, le configurazioni di
-`seerr`, `radarr`, `sonarr`, `prowlarr` e `qbittorrent`, `bazarr`, `kuma` (Uptime Kuma), `ntfy` (utenti e argomenti, non la cache dei messaggi),
-`beszel`, `unmanic` (solo le impostazioni), `panel` (stato del pannello) e `tailscale` (l'identità del server: ripristinarla mantiene lo stesso
-indirizzo `.ts.net`), e `photos`. Portainer e Diun non sono inclusi. Film, serie e download in `media/` **non** sono inclusi.
+Questi percorsi sono relativi a `DATA_DIR`:
+
+- `vaultwarden`, `immich/upload` (foto e dump automatici del database), `pihole`, `jellyfin/config`.
+- `seerr/config`, `radarr/config`, `sonarr/config`, `prowlarr/config`, `qbittorrent/config`, `recyclarr/config`, `maintainerr`, `bazarr/config`.
+- `kuma`, `ntfy`, `beszel/data`, `unmanic/config`, `panel`, `tailscale` (identità e indirizzo del server nella tailnet).
+- `syncthing`, `romm/assets`, `romm/config`, `copyparty/cfg`.
+
+La libreria foto esterna viene inclusa quando è disponibile. Film, serie, download, ROM, Portainer e Diun sono esclusi.
 Miniature, video convertiti, registri e locandine di Radarr/Sonarr sono esclusi (si rigenerano).
 Prima del backup Vaultwarden viene copiato in modo coerente; se non riesce, il backup parte comunque. Il pannello conserva l’avviso dell’ultimo tentativo di backup e segnala anche quando non trova alcun dump di Immich.
 
 **Verifica una volta** in Immich (Amministrazione, Impostazioni, *Backup del database*) che i dump automatici siano attivi: il database non viene copiato mentre è in uso.
 
-Il backup notturno di Vaultwarden (GnuPG, ultime 14 copie, cron alle 03:00 se l'hai attivato) è un'altra cosa: resta **automatico**, locale in `data/backups/vaultwarden`, e non passa dal disco esterno.
+Il backup notturno di Vaultwarden (GnuPG, ultime 14 copie, cron alle 03:00 se l'hai attivato) è un'altra cosa: resta **automatico**, locale in `data/backups/vaultwarden`, oppure nel percorso indicato in `BACKUP_DIR`.
 
 ## Ripristino
 
-Con il disco collegato:
+Per provare il ripristino con il disco collegato:
+
+```bash
+./src/scripts/verifica-ripristino.sh           # ultimo snapshot
+./src/scripts/verifica-ripristino.sh ID        # snapshot specifico
+```
+
+Lo script usa `restic restore --verify`, crea una cartella nuova sotto `$DATA_DIR/restore` e registra data e ID nel pannello solo a verifica riuscita. Serve spazio per i file ripristinati. La verifica controlla i file ripristinati. Per validare le applicazioni, usa un ambiente isolato: apri un allegato di prova in Vaultwarden e carica un dump di Immich per confrontare accesso e foto. Per Vaultwarden usa anche la [procedura dedicata](vaultwarden.md).
+
+Per elencare gli snapshot e ripristinare manualmente:
 
 ```bash
 docker compose --profile tools run --rm restic -r /repo snapshots

@@ -53,6 +53,12 @@ def literal(rel, name):
 SERVICES = literal("src/backend/app/services.py", "SERVICES")
 MODES = literal("src/backend/app/services.py", "MODES")
 SOURCES = literal("src/backend/app/backup.py", "SOURCES")
+restic_doc = (ROOT / "docs/restic.md").read_text()
+sources_section = restic_doc.split("## Cosa viene salvato", 1)[1].split("## Ripristino", 1)[0]
+undocumented = [source for source in SOURCES if f"`{source}`" not in sources_section]
+if undocumented:
+    sys.exit(f"ERRORE: sorgenti Restic assenti in docs/restic.md: {', '.join(undocumented)}")
+
 EXCLUDES = literal("src/backend/app/backup.py", "EXCLUDES")
 EXPECTED = literal("src/backend/app/stats.py", "EXPECTED_DIRS")
 m = re.search(r"^SUBDIRS=\((.*?)\)", (ROOT / "src/scripts/sync-env.sh").read_text(), re.M)

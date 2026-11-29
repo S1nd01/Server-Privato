@@ -41,6 +41,8 @@ docker compose up -d           # ricrea solo i container la cui immagine è camb
 docker image prune -f          # toglie le immagini vecchie (libera spazio)
 ```
 
+Restic, Vaultwarden, Tailscale e il proxy Docker partono da digest multiarch fissati, mentre Immich usa lo stesso tag di versione per server e riconoscimento. Le variabili in `.env` possono già sovrascrivere questi riferimenti. Controlla periodicamente gli aggiornamenti dei riferimenti fissati per digest, che Diun non segnala come nuovi tag.
+
 Prima di aggiornare **Immich** leggi le note di versione: a volte richiedono passaggi in più. Per **Vaultwarden** e **Immich** conviene che l'ultimo backup Restic sia recente.
 Con le immagini `latest` Diun avvisa quando cambia il contenuto dell'immagine (non il numero di versione): se un servizio smette di funzionare dopo un aggiornamento,
 `docker compose logs <servizio>` dice quasi sempre perché.

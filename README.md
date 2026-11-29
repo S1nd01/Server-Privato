@@ -38,7 +38,7 @@ Pensato per un **Raspberry Pi** (8 GB di RAM consigliati) con un SSD esterno; fu
 | **Password** | Vaultwarden | Password manager compatibile con le app Bitwarden |
 | **Rete** | Pi-hole, Unbound, Tailscale | Blocco di pubblicità e tracker per tutta la casa, con DNS ricorsivo proprio; accesso da fuori e proxy HTTPS unico |
 | **Controllo** | Pannello, Uptime Kuma, ntfy, Beszel, Portainer | Interruttori per ogni gruppo di servizi, controllo che tutto risponda, notifiche push, storico delle risorse e gestione grafica di Docker; recupero delle credenziali dalla scheda Accessi |
-| **Backup** | Restic, backup di Vaultwarden | Archivi cifrati AES-256: Restic su disco esterno, solo manuale dall'admin; Vaultwarden automatico ogni notte |
+| **Backup** | Restic, backup di Vaultwarden | Archivi cifrati AES-256: Restic su disco esterno, solo manuale dall'admin; Vaultwarden manuale o automatico ogni notte se abiliti il cron |
 | **Utility** | Diun, Autoheal, Unmanic | Avviso quando escono aggiornamenti, riavvio automatico di ciò che non risponde, compressione dei video in libreria |
 
 ## Come è fatto
@@ -173,6 +173,7 @@ Gli script che lanci **a mano**, quando serve:
 | `telegram-setup.sh` | una volta, per il ponte Telegram ([guida](docs/telegram.md)) | `start.sh`, ntfy acceso |
 | `backup-disco.sh` | una volta, per mettere l'archivio Restic su un disco esterno ([guida](docs/restic.md)) | `start.sh`, disco montato |
 | `pihole-unbound.sh on` | una volta, per far usare Unbound a Pi-hole ([guida](docs/unbound.md)) | Pi-hole e Unbound accesi |
+| `verifica-ripristino.sh [latest\|ID]` | prova il ripristino Restic in una cartella separata e registra l’esito nel pannello | archivio configurato e spazio libero |
 | `pin-images.sh` | facoltativo, per fissare le immagini alle versioni in uso (`--apply` scrive nel `.env`) | `.env` e servizi avviati |
 | `riapplica-stato.sh` | se dopo un `docker compose up` ricompaiono servizi che avevi spento dal pannello | servizi avviati |
 | `fix-immich-db.sh` | solo se Immich scrive *password authentication failed* | `.env`, container Postgres acceso |
@@ -279,7 +280,7 @@ Il `.env` lo gestisce `sync-env.sh`. Le variabili che può avere senso cambiare:
 | Variabile | Significato |
 |---|---|
 | `LAN_BIND_ADDR` | Dove pubblicare le porte di Jellyfin e Seerr (le sole apribili in LAN): `127.0.0.1` (solo dal server, consigliato), l'IP del server o `0.0.0.0`. Sostituisce `BIND_ADDR`, ancora letto se manca |
-| `*_IMAGE`, `IMMICH_VERSION` | Versione fissa delle immagini (di serie `latest`): `./src/scripts/pin-images.sh` ([manutenzione.md](docs/manutenzione.md)) |
+| `*_IMAGE`, `IMMICH_VERSION` | Override delle immagini. Restic, Vaultwarden, Tailscale, proxy Docker e Immich hanno un riferimento fissato nel Compose: `./src/scripts/pin-images.sh` ([manutenzione.md](docs/manutenzione.md)) |
 | `TS_HOSTNAME`, `TS_AUTHKEY`, `TS_ROUTES` | Nome del server in Tailscale, chiave per il primo accesso, IP da pubblicare per usare Pi-hole fuori casa |
 | `RECYCLARR_SCHEDULE`, `RADARR_API_KEY`, `SONARR_API_KEY` | Orario di Recyclarr e chiavi API (le scrive `post-avvio.sh`) |
 | `BESZEL_KEY`, `BESZEL_APP_URL` | Chiave pubblica del hub per l'agente (la scrive `post-avvio.sh`) e indirizzo `.ts.net` del hub |

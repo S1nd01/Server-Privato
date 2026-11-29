@@ -15,8 +15,8 @@ umask 077
 
 KEEP="${KEEP:-14}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-DATA_DIR="$PWD/data"
-BACKUP_DIR="$DATA_DIR/backups/vaultwarden"
+DATA_DIR="${DATA_DIR:-$PWD/data}"
+BACKUP_DIR="${BACKUP_DIR:-$DATA_DIR/backups/vaultwarden}"
 SRC="$DATA_DIR/vaultwarden"
 PASS_FILE="${BACKUP_PASSPHRASE_FILE:-}"
 
@@ -34,10 +34,21 @@ elif [ "${ALLOW_PLAINTEXT_BACKUP:-0}" != 1 ]; then
   exit 1
 fi
 
+[ -d "$SRC" ] || { echo "ERRORE: cartella Vaultwarden assente: $SRC" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR"
+exec 9< "$BACKUP_DIR"
+flock -n 9 || { echo "ERRORE: backup Vaultwarden già in corso" >&2; exit 1; }
+tmp="$(mktemp "$BACKUP_DIR/.vaultwarden.XXXXXX")"
+RESTART=0
+cleanup() {
+  rm -f -- "$tmp"
+  if [ "$RESTART" = 1 ]; then
+    docker start vaultwarden >/dev/null
+  fi
+}
+trap cleanup EXIT
 
 # 1) Copia consistente del DB mentre il server gira (sottocomando `backup` di Vaultwarden)
-RESTART=0
 if docker exec vaultwarden /vaultwarden backup >/dev/null 2>&1; then
   echo "DB: backup online ok"
 else
@@ -46,7 +57,6 @@ else
   docker stop vaultwarden >/dev/null
   RESTART=1
 fi
-trap '[ "$RESTART" = 1 ] && docker start vaultwarden >/dev/null 2>&1 || true' EXIT
 
 gpg_opts=(--batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASS_FILE")
 
@@ -55,14 +65,20 @@ if [ -n "$PASS_FILE" ]; then
   # tar -> gpg in pipe: il tar in chiaro non tocca mai il disco
   tar -czf - --exclude='icon_cache' --exclude='tmp' -C "$SRC" . \
     | gpg "${gpg_opts[@]}" --symmetric --cipher-algo AES256 \
-          --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 -o "$OUT"
+          --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 -o "$tmp"
   # verifica che si possa davvero decifrare e leggere
-  gpg "${gpg_opts[@]}" --decrypt "$OUT" | tar -tz >/dev/null
+  gpg "${gpg_opts[@]}" --decrypt "$tmp" | tar -tz >/dev/null
   echo "Verifica decifratura: ok"
 else
   OUT="$BACKUP_DIR/vaultwarden-$STAMP.tar.gz"
-  tar -czf "$OUT" --exclude='icon_cache' --exclude='tmp' -C "$SRC" .
+  tar -czf "$tmp" --exclude='icon_cache' --exclude='tmp' -C "$SRC" .
   echo "ATTENZIONE: backup NON cifrato"
+fi
+
+mv -f -- "$tmp" "$OUT"
+if [ "$RESTART" = 1 ]; then
+  docker start vaultwarden >/dev/null
+  RESTART=0
 fi
 
 # Rotazione (le vecchie copie, cifrate o no)

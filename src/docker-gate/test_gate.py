@@ -359,3 +359,17 @@ def test_reale_job_di_backup_come_fa_il_backend(real):
         with pytest.raises(docker.errors.APIError):
             client.images.pull(img)
     assert not any(c.name == "restic_job" for c in raw.containers.list(all=True))
+
+
+def test_logs_solo_del_job_e_nessuna_azione_non_ammessa_su_container_assente():
+    gate = make_gate()
+    no(gate, "GET", "/containers/jellyfin/logs")
+    no(gate, "POST", f"/containers/{CID}/kill")
+
+
+def test_pull_restic_fissato_per_digest():
+    digest = "sha256:" + "a" * 64
+    config = gate.Config({**ENV, "RESTIC_IMAGE": f"restic/restic@{digest}"})
+    g = gate.Gate(config)
+    ok(g, "POST", f"/images/create?fromImage=restic%2Frestic&tag={digest}")
+    no(g, "POST", "/images/create?fromImage=restic%2Frestic&tag=latest")

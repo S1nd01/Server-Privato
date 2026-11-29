@@ -71,7 +71,7 @@ class Config:
         for n in self.panel:
             if not NAME_OK.fullmatch(n) or HEX_ID.fullmatch(n):
                 raise SystemExit(f"GATE_CONTAINERS: nome non valido: {n!r}")
-        self.image = env.get("RESTIC_IMAGE") or "restic/restic:latest"
+        self.image = env.get("RESTIC_IMAGE") or "restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4"
         # bind consentiti: percorso nel container -> (sorgente sull'host, modo). Una sorgente vuota non e' ammessa.
         self.binds: dict[str, tuple[str, str]] = {}
         for target, key, mode in (
@@ -163,11 +163,15 @@ class Gate:
 
     def _container_action(self, method: str, ref: str, action: str, body: bytes) -> None:
         kind, name = self.identify(ref)
-        if kind == "missing":
+        if method == "GET" and action == "json":
             return
-        if method == "GET" and action in ("json", "stats", "logs"):
+        if method == "GET" and action == "stats" and kind == "panel":
             return
-        if method == "POST" and action in ("start", "stop", "restart"):
+        if method == "GET" and action == "logs" and kind == "job":
+            return
+        if method == "POST" and action == "start" and kind in ("panel", "job"):
+            return
+        if method == "POST" and action in ("stop", "restart") and kind == "panel":
             return
         if method == "POST" and action == "wait" and kind == "job":
             return
@@ -211,6 +215,9 @@ class Gate:
 
     def _pull(self, query: dict) -> None:
         def split(img: str) -> tuple[str, str]:
+            if "@" in img:
+                repo, _, digest = img.partition("@")
+                return repo, digest
             if ":" in img.rsplit("/", 1)[-1]:
                 repo, _, tag = img.rpartition(":")
                 return repo, tag

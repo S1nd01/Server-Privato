@@ -63,12 +63,19 @@ esac
 [[ "$max_delete" =~ ^[0-9]+$ ]] || die "BACKUP_REMOTO_MAX_DELETE deve essere un numero."
 [ -f "$data_dir/rclone/rclone.conf" ] || die "Manca la configurazione di rclone ($data_dir/rclone/rclone.conf): lancia $0 --config"
 
+# Il backend prende lo stesso lock prima di avviare un job. Se il backend è
+# ripartito durante un job già avviato, lo vede comunque il controllo Docker.
+mkdir -p "$data_dir/panel"
+exec 9< "$data_dir/panel"
+flock -n 9 || die "C'è già un'operazione sull'archivio Restic."
+running="$(docker ps -q --filter label=hs.restic --filter status=running)" || die "Non riesco a controllare i job Docker."
+
 # 1) disco di backup collegato? (stesso marcatore che usa il pannello)
 if [ -n "$disk" ] && [ ! -f "$disk/.homeserver-backup" ]; then
   die "Il disco di backup non e' collegato (manca $disk/.homeserver-backup): collegalo e riprova."
 fi
 # 2) un backup Restic in corso?
-if [ -n "$(docker ps -q --filter label=hs.restic --filter status=running)" ]; then
+if [ -n "$running" ]; then
   die "C'e' un backup Restic in corso: riprova quando finisce."
 fi
 # 3) l'archivio locale sembra un archivio vero? (letto dal container: i file di Restic sono di root e non si leggono dall'utente)
@@ -77,10 +84,18 @@ rc lsf --files-only /repo 2>/dev/null | grep -qx config || die "L'archivio local
 [ "$(n_files /repo/keys)" -ge 1 ] || die "L'archivio locale non ha chiavi: non copio nulla."
 [ "$(n_files -R /repo/snapshots)" -ge 1 ] || die "L'archivio locale non ha nessuna istantanea: non copio nulla (prima fai un backup dal pannello)."
 
+# La cronologia resta nello stesso bucket e viene esclusa dalla sincronizzazione.
+remote_path="${remote#*:}"
+if [ "$remote_path" != / ]; then remote_path="${remote_path%/}"; fi
+remote="${remote%%:*}:$remote_path"
+prefix="$remote"
+if [[ "$prefix" != *: && "$prefix" != */ ]]; then prefix="$prefix/"; fi
+versions="${prefix}.homeserver-history/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+
 echo "Copio l'archivio Restic su $remote ${dry:+(prova: non cambia nulla)}"
 set +e
 rc sync /repo "$remote" "${dry[@]}" \
-  --exclude '/locks/**' --max-delete "$max_delete" --transfers 4 --checkers 8 --retries 3 \
+  --backup-dir "$versions" --exclude '/.homeserver-history/**' --exclude '/locks/**' --max-delete "$max_delete" --transfers 4 --checkers 8 --retries 3 \
   --stats 30s --stats-one-line -v
 code=$?
 set -e
@@ -89,8 +104,8 @@ if [ "$code" -ne 0 ]; then
 fi
 if [ ${#dry[@]} -gt 0 ]; then echo "Prova finita: nulla e' stato copiato."; exit 0; fi
 
-mkdir -p "$data_dir/panel"
-printf '{"last_ok": "%s", "remote": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${remote%%:*}" > "$state.tmp" && mv -f "$state.tmp" "$state"
+printf '{"last_ok": "%s", "remote": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${remote%%:*}" > "$state.tmp"
+mv -f "$state.tmp" "$state"
 echo "Copia fuori sede completata."
 if [ -n "$kuma" ]; then
   curl -fsS -m 10 -G --data-urlencode "status=up" --data-urlencode "msg=copia fuori sede ok" "$kuma" >/dev/null 2>&1 \

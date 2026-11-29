@@ -31,11 +31,35 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
           <>
             <div className="backup-facts">
               <div>
-                <span>Ultima copia</span>
+                <span>Ultimo backup completo</span>
                 <strong>
-                  {data.last_backup_at
-                    ? formatDate(data.last_backup_at)
-                    : "Nessuna copia"}
+                  {data.last_complete_backup_at
+                    ? formatDate(data.last_complete_backup_at)
+                    : "Nessun backup completo registrato"}
+                </strong>
+              </div>
+              <div>
+                <span>Ultimo backup parziale</span>
+                <strong>
+                  {data.last_partial_backup_at
+                    ? formatDate(data.last_partial_backup_at)
+                    : "Nessun backup parziale registrato"}
+                </strong>
+              </div>
+              {data.last_backup_at &&
+                !data.last_complete_backup_at &&
+                !data.last_partial_backup_at && (
+                  <div>
+                    <span>Ultimo snapshot senza esito registrato</span>
+                    <strong>{formatDate(data.last_backup_at)}</strong>
+                  </div>
+                )}
+              <div>
+                <span>Ultimo ripristino Restic verificato</span>
+                <strong>
+                  {data.last_verified_restore
+                    ? `${formatDate(data.last_verified_restore.at)} · ${data.last_verified_restore.snapshot.slice(0, 8)}`
+                    : "Nessuna verifica registrata"}
                 </strong>
               </div>
               <div>
@@ -111,7 +135,7 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
               </div>
             )}
             {data.stale && (
-              <p className="warning-box">Verifica la data dell’ultima copia.</p>
+              <p className="warning-box">Verifica la data dell’ultimo backup completo.</p>
             )}
             {(data.last_job_warnings || []).map((warning) => (
               <p className="warning-box" key={warning}>

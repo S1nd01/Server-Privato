@@ -66,6 +66,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "LOCAL_DATA", tmp_path / "data")
     (tmp_path / "data" / "vaultwarden").mkdir()
     monkeypatch.setattr(backup, "LOCAL_PHOTOS", tmp_path / "nophotos")
+    (tmp_path / "panel").mkdir()
     monkeypatch.setattr(backup, "STATE_FILE", tmp_path / "panel" / "backup.json")
     for k, v in {"HOST_DATA_DIR": "/srv/data", "HOST_PHOTOS_DIR": "/srv/data/photos", "RESTIC_REPO_DIR": HOST_REPO,
                  "RESTIC_PASSWORD_FILE": "/home/u/.restic-pass", "BACKUP_DISK_DIR": HOST_DISK,
@@ -255,3 +256,20 @@ def test_avvisi_dump_restano_visibili_dopo_il_backup(env):
     assert any("Vaultwarden" in warning for warning in warnings)
     assert any("Immich" in warning for warning in warnings)
     assert api.get("/api/backup/status").json()["last_job_warnings"] == warnings
+
+
+def test_copia_remota_impedisce_avvio_job(env):
+    plug(env)
+    with backup._archive_write_lock():
+        assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 202
+
+
+def test_backup_parziale_non_aggiorna_ultimo_completo(env):
+    env.client.containers.job = FakeContainer(kind="backup", finished="2026-11-07T17:00:00Z")
+    assert api.get("/api/backup/status").json()["last_complete_backup_at"]
+    env.client.containers.job = FakeContainer(kind="backup", exit_code=3, finished="2026-11-08T17:00:00Z")
+    status = api.get("/api/backup/status").json()
+    assert status["last_complete_backup_at"].startswith("2026-11-07")
+    assert status["last_partial_backup_at"].startswith("2026-11-08")

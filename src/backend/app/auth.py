@@ -15,7 +15,8 @@ import hmac
 import os
 import re
 import time
-from collections import defaultdict, deque
+from collections import deque
+from threading import Lock
 
 from fastapi import HTTPException, Request
 
@@ -24,7 +25,28 @@ HASH_RE = re.compile(r"[0-9a-f]{64}")
 MAX_FAILS = 10
 WINDOW_S = 60.0
 
-_fails: dict[str, deque] = defaultdict(deque)
+MAX_TRACKED_CLIENTS = 1024
+_fails: dict[str, deque[float]] = {}
+_fails_lock = Lock()
+
+
+def _too_many_failures(key: str, now: float) -> bool:
+    with _fails_lock:
+        recent = _fails.get(key)
+        if recent is None:
+            if len(_fails) >= MAX_TRACKED_CLIENTS:
+                for client, failures in list(_fails.items()):
+                    if now - failures[-1] >= WINDOW_S:
+                        del _fails[client]
+                if len(_fails) >= MAX_TRACKED_CLIENTS:
+                    return True
+            recent = _fails[key] = deque()
+        while recent and now - recent[0] >= WINDOW_S:
+            recent.popleft()
+        if len(recent) >= MAX_FAILS:
+            return True
+        recent.append(now)
+        return False
 
 
 def _expected_digest() -> str | None:
@@ -60,14 +82,8 @@ def require_token(request: Request) -> None:
     if ok:
         return  # un token valido passa sempre: indovinarlo e' impossibile (256 bit), il limite serve contro il rumore
 
-    key = _client_key(request)
-    now = time.monotonic()
-    recent = _fails[key]
-    while recent and now - recent[0] > WINDOW_S:
-        recent.popleft()
-    if len(recent) >= MAX_FAILS:
+    if _too_many_failures(_client_key(request), time.monotonic()):
         raise HTTPException(429, "Troppi tentativi, riprova tra un minuto", headers={"Retry-After": "60"})
-    recent.append(now)
     raise HTTPException(401, "Token mancante o errato")
 
 

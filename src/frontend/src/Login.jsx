@@ -54,7 +54,7 @@ export default function Login({ onLogin, message, help }) {
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
           />{" "}
-          Ricorda su questo dispositivo
+          Ricorda il token su questo dispositivo fidato
         </label>
         {(error || message) && <ErrorMessage>{error || message}</ErrorMessage>}
         <button className="button primary full" disabled={busy}>

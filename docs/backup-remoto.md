@@ -33,14 +33,16 @@ Per essere avvisato se si ferma: in Uptime Kuma crea un monitor di tipo **Push**
 ## Protezioni (e cosa NON proteggono)
 
 - Rifiuta di partire se il disco di backup non è collegato, se l'archivio locale non ha config, chiavi e almeno un'istantanea, o se un backup Restic è in corso: così non copia «il nulla» sopra una copia buona.
+- Durante la copia, il lock condiviso impedisce al pannello di avviare job Restic. Evita di modificare manualmente l’archivio con il terminale mentre la sincronizzazione è in corso.
+- Conserva i file rimossi o sostituiti in `<archivio>/.homeserver-history/<esecuzione>`, esclusa dalla sincronizzazione. Configura la conservazione di questa cronologia in base allo spazio disponibile.
 - Non cancella sul remoto più di `BACKUP_REMOTO_MAX_DELETE` file per volta (2000). La pulizia di Restic (`forget --prune`) può legittimamente cancellarne molti: se serve, alza il valore dopo aver guardato `--prova`.
-- **Limite importante:** `sync` rende il remoto identico al locale, quindi se il server viene compromesso e l'archivio locale cancellato o cifrato da un ransomware *entro* il limite sopra, la copia remota lo segue. Contro questo servono le funzioni del servizio remoto: versioni dei file o blocco degli oggetti (per esempio il versioning di Backblaze B2 o S3 Object Lock) con una conservazione di qualche settimana. Scegli un servizio che le abbia.
+- **Limite importante:** `sync` rende il remoto identico al locale, e la cronologia è scrivibile con le stesse credenziali. Per proteggerti da una compromissione del server, usa versioni protette o il blocco degli oggetti (per esempio il versioning di Backblaze B2 o S3 Object Lock) con una conservazione di qualche settimana. Scegli un servizio che le abbia.
 
 ## Ripristinare da zero
 
 1. Reinstalla il server e ricrea la passphrase come file (`RESTIC_PASSWORD_FILE`).
-2. Scarica l'archivio: `rclone sync <remote>:<cartella> /percorso/nuovo/archivio` (da un computer con rclone e lo stesso remote).
-3. Controlla l'archivio e ripristina con le istruzioni di [restic.md](restic.md) (`restic check`, poi il ripristino dal pannello o `restic restore`).
+2. Scarica l'archivio: `rclone sync <remote>:<cartella> /percorso/nuovo/archivio --exclude '/.homeserver-history/**'` (da un computer con rclone e lo stesso remote).
+3. Controlla l'archivio e ripristina con le istruzioni di [restic.md](restic.md) (`restic check`, poi `restic restore` o `verifica-ripristino.sh`).
 Fai la prova **una volta** su un'altra cartella, prima di averne bisogno.
 
 ## Costi e tempi

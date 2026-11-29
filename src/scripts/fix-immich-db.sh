@@ -10,7 +10,7 @@ die() { printf 'ERRORE: %s\n' "$*" >&2; exit 1; }
 
 [ -f .env ] || die "Manca il .env: lancia prima ./src/scripts/sync-env.sh"
 pw="$({ grep -E '^IMMICH_DB_PASSWORD=' .env || true; } | head -n1 | cut -d= -f2-)"
-[ -n "$pw" ] || die "IMMICH_DB_PASSWORD e' vuota nel .env."
+[ -n "$pw" ] && [ "$pw" != cambiami ] || die "Imposta una nuova IMMICH_DB_PASSWORD nel .env."
 [[ "$pw" =~ ^[A-Za-z0-9]+$ ]] || die "IMMICH_DB_PASSWORD deve contenere solo lettere e numeri (simboli come \$ o # si rompono)."
 
 docker compose up -d immich-postgres

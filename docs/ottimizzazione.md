@@ -22,8 +22,9 @@ la sezione **Servizi** del pannello: ogni scheda mostra CPU e memoria del suo gr
 | Riavvio di ciò che non risponde | Autoheal, [manutenzione.md](manutenzione.md) | solo i container con controllo di salute e l'etichetta `autoheal=true` |
 | Protezione dall'esaurimento della RAM (`oom_score_adj`) | `compose.yaml` | se la memoria finisce, Linux ferma prima Immich ML e FlareSolverr; Vaultwarden e Tailscale sono gli ultimi |
 
-I limiti di RAM sono prudenti, non misurati sul tuo server. Se un servizio viene riavviato da solo (`Riavvii` nella scheda del pannello), il limite è troppo basso:
-alzalo in `compose.yaml` e `docker compose up -d`. Se invece ne usa molto meno, puoi abbassarlo e lasciare più RAM agli altri.
+Per Immich Server, Jellyfin, qBittorrent e FlareSolverr puoi impostare limiti in `.env` con le rispettive variabili `*_MEM` e `*_CPUS` (`0` lascia il limite disattivato). Prima misura con Beszel RAM, CPU e riavvii mentre esegui indicizzazione, transcodifica e download. Applica i limiti ai servizi uno alla volta e ricontrolla i picchi e gli eventi OOM.
+
+I limiti di RAM sono prudenti, non misurati sul tuo server. Se i riavvii coincidono con eventi OOM, verifica il limite e alzalo se il carico lo richiede, poi applica le modifiche con `docker compose up -d`. Se invece ne usa molto meno, puoi abbassarlo e lasciare più RAM agli altri.
 
 ## Impostazioni dentro i servizi
 

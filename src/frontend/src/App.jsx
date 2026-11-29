@@ -74,7 +74,8 @@ function DashboardApp() {
   const snapshotKey = useRef(null);
   const [busyJob, setBusyJob] = useState(false);
   const [toast, setToast] = useState("");
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const [lastUpdatedByPage, setLastUpdatedByPage] = useState({});
+  const lastUpdated = lastUpdatedByPage[page];
   const [installPrompt, setInstallPrompt] = useState(null);
   const [refreshError, setRefreshError] = useState("");
 
@@ -106,19 +107,16 @@ function DashboardApp() {
         result.job?.finished_at,
       ]);
       if (snapshotKey.current !== key) {
-        const snaps = await api("/backup/snapshots").catch(() => null);
-        setSnapshots(snaps);
-        if (snaps) snapshotKey.current = key;
+        setSnapshots(await api("/backup/snapshots"));
+        snapshotKey.current = key;
       }
     } else {
       setSnapshots(null);
       snapshotKey.current = null;
     }
     if (page === "backup" && result.job) {
-      const jobLogs = await api("/backup/jobs/current/logs?tail=60").catch(
-        () => null,
-      );
-      setLogs(jobLogs?.logs || "");
+      const jobLogs = await api("/backup/jobs/current/logs?tail=60");
+      setLogs(jobLogs.logs || "");
     } else setLogs("");
   }, [page]);
   const loadNetwork = useCallback(async () => {
@@ -145,7 +143,10 @@ function DashboardApp() {
         setRefreshError(
           failed ? failed.reason?.message || "Aggiornamento parziale" : "",
         );
-        setLastUpdated(new Date());
+        if (!failed) {
+          const updatedAt = new Date();
+          setLastUpdatedByPage((previous) => ({ ...previous, [page]: updatedAt }));
+        }
       } catch (error) {
         setRefreshError(error.message || "Aggiornamento non riuscito");
       } finally {

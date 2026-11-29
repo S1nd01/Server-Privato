@@ -33,7 +33,7 @@ sed -i 's/\r$//' .env.example   # se arriva da Windows ha i ritorni a capo di Wi
 if [ ! -f .env ]; then
   cp .env.example .env
   sed -i "s/^PUID=.*/PUID=$(id -u)/; s/^PGID=.*/PGID=$(id -g)/" .env
-  sed -i "s/^IMMICH_DB_PASSWORD=.*/IMMICH_DB_PASSWORD=$(openssl rand -hex 8)/" .env
+  sed -i "s/^IMMICH_DB_PASSWORD=.*/IMMICH_DB_PASSWORD=$(openssl rand -hex 16)/" .env
   echo "Creato il file .env."
 fi
 sed -i 's/\r$//' .env
@@ -78,11 +78,14 @@ done < .env.example
 immich_db_exists() { local d="$project_dir/data/immich/postgres"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
 cur_dbpw="$({ grep -E '^IMMICH_DB_PASSWORD=' .env || true; } | head -n1 | cut -d= -f2-)"
 if { [ -z "$cur_dbpw" ] || [ "$cur_dbpw" = cambiami ]; } && ! immich_db_exists; then
-  newpw="$(openssl rand -hex 8)"
+  newpw="$(openssl rand -hex 16)"
   if grep -q '^IMMICH_DB_PASSWORD=' .env; then sed -i "s/^IMMICH_DB_PASSWORD=.*/IMMICH_DB_PASSWORD=$newpw/" .env; else echo "IMMICH_DB_PASSWORD=$newpw" >> .env; fi
   echo "Password del database Immich generata nel .env."
 fi
 if immich_db_exists; then
+  if [ -z "$cur_dbpw" ] || [ "$cur_dbpw" = cambiami ]; then
+    die "Imposta una nuova IMMICH_DB_PASSWORD nel .env e lancia ./src/scripts/fix-immich-db.sh per aggiornare il database esistente."
+  fi
   echo "NOTA: il database di Immich esiste gia'. Se Immich scrive 'password authentication failed', la password nel .env non e' quella con cui fu creato: lancia ./src/scripts/fix-immich-db.sh (non perde dati)." >&2
 fi
 
@@ -106,7 +109,7 @@ fi
 if ! grep -qE '^PIHOLE_PASSWORD=.+' .env; then
   pw="$(openssl rand -hex 12)"
   sed -i "s/^PIHOLE_PASSWORD=.*/PIHOLE_PASSWORD=$pw/" .env
-  echo "Password di Pi-hole generata (la trovi nel .env): $pw"
+  echo "Password di Pi-hole generata nel .env."
 fi
 
 # ---------------------------------------------------------------- percorsi fissi dentro data/
