@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Prepara il progetto. Si puo' rilanciare quante volte vuoi: non cancella e non sposta nulla.
 #  - crea il .env se manca (non serve modificarlo a mano)
-#  - salva tutti i dati nella directory data/ del progetto
-#  - aggiunge le variabili nuove al .env e riallinea i percorsi gestiti dallo script
+#  - usa DATA_DIR dal .env, con data/ del progetto come valore predefinito
+#  - aggiunge le variabili nuove al .env e completa i percorsi mancanti
 #  - genera la password di Pi-hole se manca
 #  - crea le cartelle dei dati col tuo utente (altrimenti Docker le crea come root e Jellyfin non parte),
 #    comprese quelle dei media (Film, Serie TV, Discoveries, downloads)
 #  - la prima volta imposta i backup nella directory data/backups e genera le passphrase
 #    (mostrate UNA volta); il backup notturno di Vaultwarden e' facoltativo.
-# --percorsi e' accettato per compatibilita': i percorsi restano sempre dentro data/.
+# --percorsi ripete la configurazione dei backup e conserva i percorsi impostati.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
@@ -19,13 +19,11 @@ ASK_PATHS=0
 case "${1:-}" in
   "") ;;
   --percorsi) ASK_PATHS=1 ;;
-  *) die "Opzione sconosciuta: $1 (l'unica e' --percorsi, per riallineare la configurazione)." ;;
+  *) die "Opzione sconosciuta: $1 (l'unica e' --percorsi, per aggiornare la configurazione dei backup)." ;;
 esac
 INTERACTIVE=0
 if [ -t 0 ]; then INTERACTIVE=1; fi
 project_dir="$(pwd -P)"
-data_dir="$project_dir/data"
-backup_base="$data_dir/backups"
 
 # ---------------------------------------------------------------- .env
 [ -f .env.example ] || die "Manca .env.example: scompatta di nuovo lo zip del progetto."
@@ -71,11 +69,39 @@ while IFS= read -r line; do
   fi
 done < .env.example
 
+# Risolvi i percorsi prima di controllare se i database sono già inizializzati.
+configured_data="$(get DATA_DIR)"
+data_dir="${configured_data:-$project_dir/data}"
+backup_base="$data_dir/backups"
+backup_dir="$(get BACKUP_DIR)"
+backup_dir="${backup_dir:-$backup_base/vaultwarden}"
+backup_disk="$(get BACKUP_DISK_DIR)"
+restic_dir="$(get RESTIC_REPO_DIR)"
+if [ -z "$restic_dir" ]; then
+  [ -z "$backup_disk" ] || die "RESTIC_REPO_DIR manca: rilancia ./src/scripts/backup-disco.sh."
+  restic_dir="$backup_base/restic"
+fi
+
+for path in "$data_dir" "$backup_dir" "$restic_dir"; do
+  [[ "$path" == /* ]] || die "Usa percorsi assoluti nel .env: $path"
+  [[ "$path/" != */../* && "$(realpath -m -- "$path")" != / ]] || die "Percorso non valido: $path"
+done
+# Un percorso personalizzato mancante può indicare un disco scollegato.
+if [ "$data_dir" != "$project_dir/data" ] && [ ! -d "$data_dir" ]; then
+  die "DATA_DIR non disponibile: $data_dir. Verifica il disco o prepara la directory."
+fi
+if [ "$backup_dir" != "$backup_base/vaultwarden" ] && [ ! -d "$backup_dir" ]; then
+  die "BACKUP_DIR non disponibile: $backup_dir. Verifica il disco o prepara la directory."
+fi
+if [ -z "$backup_disk" ] && [ "$restic_dir" != "$backup_base/restic" ] && [ ! -d "$restic_dir" ]; then
+  die "RESTIC_REPO_DIR non disponibile: $restic_dir. Verifica il disco o prepara la directory."
+fi
+
 # Password del database di Immich: il valore di esempio "cambiami" (o vuoto) viene sostituito con una casuale
 # solo se il database non e' ancora stato creato; dopo, la password nel .env deve restare quella usata alla creazione.
 # Postgres, avviando, prende in carico la sua cartella (utente 999): un proprietario diverso dal tuo = database gia' creato.
 # (non si puo' guardare dentro: la cartella e' 700 e di quell'utente)
-immich_db_exists() { local d="$project_dir/data/immich/postgres"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
+immich_db_exists() { local d="$data_dir/immich/postgres"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
 cur_dbpw="$({ grep -E '^IMMICH_DB_PASSWORD=' .env || true; } | head -n1 | cut -d= -f2-)"
 if { [ -z "$cur_dbpw" ] || [ "$cur_dbpw" = cambiami ]; } && ! immich_db_exists; then
   newpw="$(openssl rand -hex 16)"
@@ -91,7 +117,7 @@ fi
 
 # RomM (profilo "romm", docs/romm.md): password del database e chiave di sessione, generate una volta sola.
 # La password del database si genera solo se il database non esiste ancora (MariaDB prende in carico la sua cartella: proprietario diverso dal tuo).
-romm_db_exists() { local d="$project_dir/data/romm/db"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
+romm_db_exists() { local d="$data_dir/romm/db"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
 fill_secret() {   # fill_secret NOME BYTE_HEX: scrive il valore solo se manca nel .env
   grep -qE "^$1=.+" .env && return 0
   local v; v="$(openssl rand -hex "$2")"
@@ -112,35 +138,17 @@ if ! grep -qE '^PIHOLE_PASSWORD=.+' .env; then
   echo "Password di Pi-hole generata nel .env."
 fi
 
-# ---------------------------------------------------------------- percorsi fissi dentro data/
-old_data="$(get DATA_DIR)"
-old_photos="$(get PHOTOS_DIR)"
-old_media="$(get MEDIA_DIR)"
-old_backup="$(get BACKUP_DIR)"
-old_restic="$(get RESTIC_REPO_DIR)"
+# ---------------------------------------------------------------- percorsi
 set_kv DATA_DIR "$data_dir"
 set_kv PHOTOS_DIR "$data_dir/photos"
 set_kv MEDIA_DIR "$data_dir/media"
-set_kv BACKUP_DIR "$backup_base/vaultwarden"
-# Con un disco di backup configurato (backup-disco.sh) RESTIC_REPO_DIR sta sul disco: non lo si riporta in data/backups.
-if [ -z "$(get BACKUP_DISK_DIR)" ]; then set_kv RESTIC_REPO_DIR "$backup_base/restic"; fi
+set_kv BACKUP_DIR "$backup_dir"
+set_kv RESTIC_REPO_DIR "$restic_dir"
 # Il backup di Restic ora parte solo quando lo avvia l'admin dal pannello: la vecchia pianificazione non c'e' piu'.
 if grep -q '^RESTIC_SCHEDULE=' .env; then
   sed -i '/^RESTIC_SCHEDULE=/d' .env
   echo "NOTA: tolto RESTIC_SCHEDULE dal .env: il backup Restic non e' piu' automatico, lo avvia l'admin dal pannello (docs/restic.md)." >&2
 fi
-
-warn_old_path() {
-  local label="$1" path="$2" expected="$3"
-  if [ -n "$path" ] && [ "$path" != "$expected" ] && [ -d "$path" ]; then
-    echo "NOTA: $label esistenti restano in $path. Per riutilizzarli, spostali in $expected a servizi fermi." >&2
-  fi
-}
-warn_old_path "I dati dei servizi" "$old_data" "$data_dir"
-warn_old_path "Le foto" "$old_photos" "$data_dir/photos"
-warn_old_path "I media Jellyfin" "$old_media" "$data_dir/media"
-warn_old_path "I backup Vaultwarden" "$old_backup" "$backup_base/vaultwarden"
-if [ -z "$(get BACKUP_DISK_DIR)" ]; then warn_old_path "L'archivio Restic" "$old_restic" "$backup_base/restic"; fi
 
 # ---------------------------------------------------------------- cartelle
 SUBDIRS=(jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync convertx rclone gluetun plex/config romm/db romm/resources romm/redis romm/library romm/library/roms romm/assets romm/config)   # tienile uguali a src/backend/app/stats.py
@@ -232,14 +240,11 @@ install_cron() {
 setup_backup() {
   local ans="" do_cron="${HS_VW_CRON:-}" first_setup=0
   [ "$(get BACKUP_SETUP)" = done ] || first_setup=1
-  mkdir -p "$backup_base/restic" "$backup_base/vaultwarden" || die "Non riesco a creare le cartelle dei backup in $backup_base."
-  if [ -z "$(get BACKUP_DISK_DIR)" ]; then set_kv RESTIC_REPO_DIR "$backup_base/restic"; fi
-  set_kv BACKUP_DIR "$backup_base/vaultwarden"
   if [ -z "$(get RESTIC_PASSWORD_FILE)" ]; then make_pass "$RESTIC_PASS_FILE" Restic; set_kv RESTIC_PASSWORD_FILE "$RESTIC_PASS_FILE"; fi
   if [ -z "$(get BACKUP_PASSPHRASE_FILE)" ]; then make_pass "$VW_PASS_FILE" Vaultwarden; set_kv BACKUP_PASSPHRASE_FILE "$VW_PASS_FILE"; fi
   set_kv BACKUP_SETUP done
   echo "RESTIC_REPO_DIR = $(get RESTIC_REPO_DIR)"
-  echo "BACKUP_DIR = $backup_base/vaultwarden"
+  echo "BACKUP_DIR = $backup_dir"
 
   if [ "${#new_secrets[@]}" -gt 0 ]; then
     echo

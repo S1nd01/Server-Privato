@@ -293,7 +293,7 @@ Il `.env` lo gestisce `sync-env.sh`. Le variabili che può avere senso cambiare:
 | `BACKUP_WARN_DAYS` | Giorni dopo i quali il pannello avvisa che manca un backup (14; `0` = mai) |
 | `TZ`, `PUID`, `PGID` | Fuso orario e utente con cui girano i container |
 
-I percorsi dei dati non si configurano: sono fissi in `data/`. `./src/scripts/sync-env.sh --percorsi` riallinea il `.env` senza spostare dati già esistenti.
+Per impostazione predefinita i dati stanno in `data/`. Puoi impostare percorsi assoluti in `DATA_DIR` e `BACKUP_DIR` nel `.env`. Prepara e monta le directory personalizzate prima dell’avvio. `sync-env.sh` conserva anche `RESTIC_REPO_DIR` se già impostato. `--percorsi` ripete la configurazione dei backup.
 
 ## Comandi utili
 
@@ -314,7 +314,7 @@ docker compose --profile tools run --rm restic -r /repo snapshots    # copie di 
 
 ## Aggiornare
 
-Estrai il nuovo codice, tieni il tuo `.env`, poi `./src/scripts/start.sh`. Lo script riallinea i percorsi a `data/`, ma **non sposta** dati che si trovano altrove: copiali a servizi fermi dopo aver letto il messaggio di avviso.
+Estrai il nuovo codice, tieni il tuo `.env`, poi `./src/scripts/start.sh`. Lo script mantiene i percorsi già configurati. Se sposti anche i dati, fermati prima con i servizi e aggiorna i percorsi assoluti nel `.env` dopo aver copiato i file.
 
 Dalle versioni precedenti:
 - **Caddy** non c'è più. Vaultwarden si apre da `https://<nome>.<rete>.ts.net:8443`: imposta `VW_DOMAIN` nel `.env`; la cartella `data/caddy` si può cancellare.

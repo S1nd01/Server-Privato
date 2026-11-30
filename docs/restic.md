@@ -65,6 +65,8 @@ Prima del backup Vaultwarden viene copiato in modo coerente; se non riesce, il b
 
 Il backup notturno di Vaultwarden (GnuPG, ultime 14 copie, cron alle 03:00 se l'hai attivato) è un'altra cosa: resta **automatico**, locale in `data/backups/vaultwarden`, oppure nel percorso indicato in `BACKUP_DIR`.
 
+Per Vaultwarden, `BACKUP_DIR` nel `.env` indica dove scrivere gli archivi. Se cambi questo percorso e hai una pianificazione cron, esegui `HS_VW_CRON=1 ./src/scripts/sync-env.sh --percorsi` per aggiornare anche il percorso del log. Per un archivio Restic su disco rimovibile usa `backup-disco.sh`, che configura il controllo del disco.
+
 ## Ripristino
 
 Per provare il ripristino con il disco collegato:

@@ -11,7 +11,7 @@
 Si puo' rilanciare quando vuoi: aggiorna il codice, conserva le altre impostazioni del `.env` e non cancella i dati.
 
 I dati dei servizi, le foto, i media e i backup restano in `data/` dentro la cartella del progetto
-su Linux/WSL. Per riallineare il `.env` ai percorsi fissi, esegui `./src/scripts/sync-env.sh --percorsi`.
+su Linux/WSL. Se la cartella del progetto cambia nel filesystem Linux, aggiorna i percorsi assoluti nel `.env` prima di avviare lo stack.
 
 Il server resta acceso solo se il PC e' acceso, con l'utente collegato a Windows e senza sospensione.
 
