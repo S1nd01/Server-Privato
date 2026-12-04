@@ -3,9 +3,13 @@
 name: homeserver-adguard
 services:
   adguard:
-    image: ${ADGUARD_IMAGE:-adguard/adguardhome:v1.0.1}
+    image: ${ADGUARD_IMAGE:-adguard/adguardhome:v1.0.1@sha256:53ab56791bd418ba6675f8a57ff48e4c24333cfe01dd522af9373d33527ce54d}
     restart: unless-stopped
     init: true
+    # L'immagine ufficiale assegna conf/work a nobody:nogroup (65534).
+    user: "65534:65534"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "53"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
