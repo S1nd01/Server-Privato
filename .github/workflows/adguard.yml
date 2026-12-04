@@ -1,0 +1,33 @@
+name: Verifiche AdGuard DNS
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  adguard:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Controllo configurazioni
+        run: python3 src/scripts/check-adguard-config.py
+      - name: Avvio isolato e controllo interfaccia iniziale
+        run: |
+          docker network create --subnet 10.89.53.0/28 homeserver_dns
+          docker compose -f compose.adguard.yml up -d
+          for i in $(seq 1 30); do
+            if curl -fsSL --max-time 3 http://127.0.0.1:8054/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f compose.adguard.yml logs
+          exit 1
+      - name: Pulizia ambiente di test
+        if: always()
+        run: |
+          docker compose -f compose.adguard.yml down -v
+          docker network rm homeserver_dns || true

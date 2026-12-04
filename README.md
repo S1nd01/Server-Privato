@@ -392,3 +392,7 @@ Server-Privato/
 - Spegnimento programmato e limiti di RAM calibrati sull'uso reale.
 - Navidrome per la musica.
 - Una copia dei backup fuori casa.
+
+## AdGuard Home (DNS filtering opzionale)
+
+Alternativa sperimentale a Pi-hole, in un progetto Compose separato, con Unbound come upstream. Non cambia il DNS attivo senza una migrazione esplicita. Vedi [guida AdGuard](docs/adguard.md).
