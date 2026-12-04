@@ -169,3 +169,40 @@ def test_healthcheck_timeout(monkeypatch):
         main._wait_healthy(container, "immich_postgres")
     assert error.value.status_code == 502
     container.reload.assert_called_once()
+
+
+def test_modalita_salta_dipendenti_di_provider_assente(action_api, monkeypatch):
+    api, _, _, calls = _fake_group(action_api, monkeypatch, missing=("immich_postgres",))
+    response = api.post("/api/modes/normale/apply")
+    assert response.status_code == 200
+    assert {"immich_postgres", "immich_server"} <= set(response.json()["skipped"])
+    assert ("start", "immich_server") not in calls
+    assert ("start", "qbittorrent") in calls
+
+
+def test_modalita_salute_fallita_ferma_lotti_successivi(action_api, monkeypatch):
+    api, _, _, calls = _fake_group(action_api, monkeypatch)
+    def fail(c, name):
+        if name == "gluetun":
+            raise main.HTTPException(502, "VPN non pronta")
+    monkeypatch.setattr(main, "_wait_healthy", fail)
+    response = api.post("/api/modes/normale/apply")
+    assert response.status_code == 502
+    assert "gluetun" in response.json()["detail"]
+    assert ("start", "qbittorrent") not in calls
+    assert ("start", "immich_server") not in calls
+
+
+def test_catalogo_dipendenze_aciclico_e_ordinato():
+    from app.services import DEPENDENCIES, SERVICES, operation_batches
+    names = {name for service in SERVICES.values() for name in service["containers"]}
+    for action in ("start", "stop"):
+        stages = operation_batches(sorted(names), action)
+        ranks = {name: index for index, batch in enumerate(stages) for name in batch}
+        assert set(ranks) == names
+        for name, providers in DEPENDENCIES.items():
+            for provider in providers:
+                if action == "start":
+                    assert ranks[provider] < ranks[name]
+                else:
+                    assert ranks[name] < ranks[provider]
