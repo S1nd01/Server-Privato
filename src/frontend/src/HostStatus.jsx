@@ -1,0 +1,82 @@
+import React from "react";
+import { formatBytes, formatDate, formatDuration } from "./api.js";
+import { Card, Empty, Progress } from "./ui.jsx";
+
+const number = (v, suffix = "") => v == null ? "Non disponibile" : v.toLocaleString("it-IT", { maximumFractionDigits: 1 }) + suffix;
+const pct = (used, total) => used == null || !total ? null : used / total * 100;
+const diff = (total, free) => total == null || free == null ? null : Math.max(0, total - free);
+const states = { Charging: "In carica", Discharging: "In scarica", Full: "Carica completa", "Not charging": "Non in carica", Unknown: "Sconosciuto" };
+
+function Metric({ name, value, detail, progress }) {
+  return (
+    <div className="resource">
+      <div className="resource-heading"><span>{name}</span><strong>{value}</strong></div>
+      {progress != null && <Progress value={progress} />}
+      {detail && <small>{detail}</small>}
+    </div>
+  );
+}
+
+export default function HostStatusPage({ data }) {
+  if (!data) return <Card title="Telemetria del PC"><Empty>In attesa dei dati del sistema…</Empty></Card>;
+  const { cpu, memory, power, temperatures, disks } = data;
+  const ram = diff(memory.total, memory.available);
+  const swap = diff(memory.swap_total, memory.swap_free);
+  const ac = power.ac_online;
+  const cpuTemps = temperatures.filter(t => t.kind === "cpu").map(t => t.celsius);
+  const warnings = [];
+  if (ac === false && power.batteries.length) warnings.push("Alimentazione esterna assente: controlla l’autonomia.");
+  if (cpuTemps.some(t => t >= 85)) warnings.push("Temperatura CPU elevata (soglia indicativa 85 °C).");
+  if (power.batteries.some(b => b.charge_percent != null && b.charge_percent <= 20 && b.status === "Discharging")) warnings.push("Batteria in scarica con carica al 20% o inferiore.");
+  if (disks.some(d => pct(d.used, d.used + d.available) >= 80)) warnings.push("Spazio dati utilizzato oltre la soglia dell’80%.");
+  return (
+    <div className="page-stack">
+      <Card title="Panoramica PC" subtitle={"Rilevamento: " + formatDate(data.sampled_at)}>
+        <p>Telemetria in sola lettura. Non sono attive azioni automatiche di arresto o riavvio.</p>
+        <div className="resource-grid">
+          <Metric name="Processore" value={cpu.model || "Non disponibile"} detail={number(cpu.logical_cores) + " processori logici"} />
+          <Metric name="CPU utilizzata" value={number(cpu.percent, "%")} progress={cpu.percent} detail={"Carico 1 / 5 / 15 min: " + (cpu.load?.map(v => number(v)).join(" / ") || "Non disponibile")} />
+          <Metric name="Tempo di attività" value={formatDuration(data.uptime_seconds)} />
+          <Metric name="Alimentazione" value={ac === true ? "Rete elettrica" : ac === false ? "Alimentazione esterna assente" : "Non disponibile"} />
+        </div>
+        {warnings.length > 0 && <div className="warning-box" role="status">{warnings.map(w => <p key={w}>{w}</p>)}</div>}
+      </Card>
+      <Card title="Batteria e alimentazione" subtitle="Carica attuale e capacità residua sono misure distinte.">
+        {!power.batteries.length && <Empty>Nessuna batteria rilevata o sensori non accessibili.</Empty>}
+        {power.batteries.map(b => (
+          <section key={b.name} className="page-stack" aria-label={"Batteria " + b.name}>
+            <h3>{b.name} · {states[b.status] || "Stato non disponibile"}</h3>
+            <div className="resource-grid">
+              <Metric name="Carica attuale" value={number(b.charge_percent, "%")} progress={b.charge_percent} />
+              <Metric name="Salute batteria" value={number(b.health_percent, "%")} detail="Capacità massima rispetto alla capacità di fabbrica." />
+              <Metric name="Capacità massima" value={number(b.energy_full_wh, " Wh")} detail={"Nominale: " + number(b.energy_design_wh, " Wh")} />
+              <Metric name="Autonomia stimata" value={b.remaining_seconds == null ? "Non disponibile" : formatDuration(b.remaining_seconds)} detail="Stima istantanea disponibile solo durante la scarica." />
+              <Metric name="Cicli di carica" value={number(b.cycles)} />
+              <Metric name="Soglie di ricarica" value={b.charge_start_percent == null && b.charge_stop_percent == null ? "Non esposte dal driver" : number(b.charge_start_percent, "%") + " / " + number(b.charge_stop_percent, "%")} />
+            </div>
+          </section>
+        ))}
+      </Card>
+      <Card title="Memoria e swap">
+        <div className="resource-grid">
+          <Metric name="RAM utilizzata" value={number(pct(ram, memory.total), "%")} progress={pct(ram, memory.total)} detail={formatBytes(ram) + " / " + formatBytes(memory.total) + " · disponibili " + formatBytes(memory.available)} />
+          <Metric name="Swap utilizzata" value={memory.swap_total === 0 ? "Non configurata" : number(pct(swap, memory.swap_total), "%")} progress={pct(swap, memory.swap_total)} detail={formatBytes(swap) + " / " + formatBytes(memory.swap_total) + " · l’occupazione non misura da sola la pressione RAM."} />
+        </div>
+      </Card>
+      <Card title="Temperature" subtitle="Sensori identificati dal driver Linux; i sensori generici non vengono attribuiti alla CPU.">
+        {temperatures.length ? <div className="resource-table"><table><thead><tr><th>Sensore</th><th>Tipo</th><th>Temperatura</th></tr></thead><tbody>
+          {temperatures.map(t => <tr key={t.id}><th scope="row">{t.label}</th><td>{{cpu:"CPU", storage:"Disco", other:"Altro"}[t.kind]}</td><td>{number(t.celsius, " °C")}</td></tr>)}
+        </tbody></table></div> : <Empty>Sensori non disponibili su questo sistema.</Empty>}
+      </Card>
+      <Card title="Spazio disco" subtitle="Filesystem delle cartelle dati e foto, senza duplicare lo stesso disco.">
+        {disks.length ? <div className="resource-grid">{disks.map(d => (
+          <Metric key={d.labels.join(", ")} name={d.labels.join(" / ")} value={number(pct(d.used, d.used + d.available), "%")} progress={pct(d.used, d.used + d.available)} detail={formatBytes(d.available) + " disponibili · " + formatBytes(d.total) + " totali"} />
+        ))}</div> : <Empty>Filesystem dei dati non rilevati.</Empty>}
+      </Card>
+      <Card title="Monitoraggio storico">
+        <p>Per serie temporali, storico dei consumi e notifiche, usa Beszel dalla pagina dei servizi. Questa pagina mostra lo stato istantaneo.</p>
+        <a className="button subtle" href="#/services/beszel">Apri dettagli Beszel</a>
+      </Card>
+    </div>
+  );
+}

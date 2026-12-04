@@ -11,6 +11,7 @@ import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
 import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
+import HostStatusPage from "./HostStatus.jsx";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
 import Welcome from "./Welcome.jsx";
@@ -21,6 +22,7 @@ const NAV = [
   { id: "backup", label: "Backup" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
+  { id: "host", label: "Stato del PC" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
 
@@ -68,6 +70,7 @@ function DashboardApp() {
   const [authMessage, setAuthMessage] = useState("");
   const [services, setServices] = useState([]);
   const [stats, setStats] = useState(null);
+  const [hostStatus, setHostStatus] = useState(null);
   const [modes, setModes] = useState([]);
   const [backup, setBackup] = useState(null);
   const [snapshots, setSnapshots] = useState(null);
@@ -98,6 +101,9 @@ function DashboardApp() {
   const loadStats = useCallback(async () => {
     const result = await api("/stats");
     setStats(result);
+  }, []);
+  const loadHostStatus = useCallback(async () => {
+    setHostStatus(await api("/host/status"));
   }, []);
   const loadBackup = useCallback(async () => {
     const result = await api("/backup/status");
@@ -141,6 +147,7 @@ function DashboardApp() {
       try {
         const jobs = [loadServices()];
         if (full) jobs.push(loadStats());
+        if (page === "host") jobs.push(loadHostStatus());
         if (page === "backup" || full) jobs.push(loadBackup());
         if (page === "network" || full) jobs.push(loadNetwork());
         if (page === "access" || full) jobs.push(loadAccess());
@@ -159,7 +166,7 @@ function DashboardApp() {
         refreshPending.current = false;
       }
     },
-    [page, loadServices, loadStats, loadBackup, loadNetwork, loadAccess],
+    [page, loadServices, loadStats, loadHostStatus, loadBackup, loadNetwork, loadAccess],
   );
 
   useEffect(() => {
@@ -186,6 +193,7 @@ function DashboardApp() {
     const onLost = () => {
       setUser(null);
       setServices([]);
+      setHostStatus(null);
       setAuthMessage("Sessione scaduta. Accedi di nuovo.");
     };
     window.addEventListener("hs:auth-lost", onLost);
@@ -453,6 +461,7 @@ function DashboardApp() {
               onDetails={openService}
             />
           )}
+          {page === "host" && <HostStatusPage data={hostStatus} />}
           {page === "resources" && (
             <ResourcesPage stats={stats} services={services} />
           )}
