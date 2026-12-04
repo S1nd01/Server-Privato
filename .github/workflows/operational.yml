@@ -1,0 +1,24 @@
+name: Verifiche affidabilità operativa
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test degli strumenti operativi
+        run: |
+          python -m pip install pytest
+          python -m pytest -q src/backend/tests/test_operational.py
+          bash -n src/scripts/verifica-ripristino.sh
+      - name: Ripristino Restic reale e controllo artefatti sintetici
+        run: bash src/scripts/test-recovery-ci.sh
