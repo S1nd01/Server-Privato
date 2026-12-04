@@ -20,7 +20,9 @@ Tutto il resto (Jellyfin, Vaultwarden, Pi-hole, Tailscale, Manutenzione, Compres
 - **Immich spento = niente backup foto dal telefono.** L'app aspetta e riprova quando lo riaccendi. Se vuoi risparmiare ma continuare a ricevere le foto, spegni solo *Immich, riconoscimento* dal suo interruttore.
 - **Uptime Kuma** segnalerà come "giù" i servizi spenti, se li monitora: metti in pausa quei monitor o accetta gli avvisi.
 - **I download in corso si interrompono** (qBittorrent riprende da dove era arrivato quando lo riaccendi).
-- **Container non ancora creati** (per esempio se non hai mai avviato un servizio) vengono saltati, senza errori.
+- **Container non ancora creati** (per esempio se non hai mai avviato un servizio) vengono saltati. In avvio vengono saltati anche i loro dipendenti inclusi nella modalità, salvo il caso di Gluetun opzionale.
+- **Ordine delle operazioni:** le modalità avviano prima le dipendenze e fermano prima i servizi che le usano. I provider per cui Compose richiede un healthcheck devono risultare sani (attesa fino a 30 secondi per provider). Se un lotto fallisce, quelli successivi non vengono eseguiti: i container già modificati mantengono il loro stato. Controlla lo stato e i log prima di riprovare.
+- Il pannello accetta una sola operazione di modifica dei container per volta. Il limite non si estende alle operazioni eseguite direttamente con Docker, Portainer o Autoheal.
 
 ## Cambiare o aggiungere modalità
 

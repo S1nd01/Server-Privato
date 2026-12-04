@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
+from threading import Lock
 
 import logging
 import os
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 from . import access, accounts, backup, desired, login_history, stats, tailscale
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
-from .services import MODES, NETWORK_PROVIDERS, SERVICES
+from .services import DEPENDENCIES, HEALTH_PROVIDERS, MODES, SERVICES, operation_batches
 
 
 @asynccontextmanager
@@ -217,6 +218,33 @@ def get_service(sid: str):
     return _service_status(_snapshot(_client()), sid)
 
 
+_operation_lock = Lock()
+HEALTH_WAIT_S = 30.0
+
+
+@contextmanager
+def _exclusive_operation():
+    if not _operation_lock.acquire(blocking=False):
+        raise HTTPException(409, "Un'altra operazione sui servizi è in corso")
+    try:
+        yield
+    finally:
+        _operation_lock.release()
+
+
+def _wait_healthy(container, name):
+    """Aspetta solo i provider che Compose richiede healthy, con un limite finito."""
+    deadline = time.monotonic() + HEALTH_WAIT_S
+    while True:
+        container.reload()
+        health = (container.attrs.get("State") or {}).get("Health", {}).get("Status")
+        if health == "healthy":
+            return
+        if time.monotonic() >= deadline:
+            raise HTTPException(502, f"{name}: healthcheck non pronto; riprova dopo aver verificato i log")
+        time.sleep(0.5)
+
+
 def _act(sid: str, action: str, container: str | None = None):
     _get_or_404(sid)
     meta = SERVICES[sid]
@@ -228,23 +256,41 @@ def _act(sid: str, action: str, container: str | None = None):
         )
     if container is not None and container not in meta["containers"]:
         raise HTTPException(404, "Container sconosciuto per questo servizio")
-    client = _client()
-    for name in ([container] if container is not None else meta["containers"]):
-        try:
+    with _exclusive_operation():
+        client = _client()
+        # Verifica l'esistenza di tutti i container prima di modificare il gruppo.
+        containers = {}
+        for name in ([container] if container is not None else meta["containers"]):
             try:
-                c = client.containers.get(name)
+                containers[name] = client.containers.get(name)
             except NotFound:
                 if container is None and name in meta.get("optional", ()):
-                    continue   # compose.vpn.yml non attivo: niente gluetun, e va bene cosi'
+                    continue
                 profile = f"--profile {meta['compose_profile']} " if meta.get("compose_profile") else ""
-                raise HTTPException(
-                    409, f"Container '{name}' non esiste: avvia prima con docker compose {profile}up -d"
-                )
-            getattr(c, action)()
-        except DockerException as exc:
-            raise HTTPException(502, f"Operazione {action} non riuscita per {name}: {exc}") from exc
-        desired.record([name], action)   # ricorda cosa hai spento di proposito (riapplica-stato.sh)
-    return _service_status(_snapshot(client), sid)
+                raise HTTPException(409, f"Container '{name}' non esiste: avvia prima con docker compose {profile}up -d")
+            except DockerException as exc:
+                raise HTTPException(502, f"Operazione {action} non riuscita per {name}: {exc}") from exc
+
+        # Riavviare un gruppo significa prima fermare i dipendenti, poi riavviare
+        # i provider. Per un singolo container resta il restart Docker originale.
+        actions = ("stop", "start") if action == "restart" and len(containers) > 1 else (action,)
+        for step in actions:
+            for batch in operation_batches(containers, step):
+                # Prima avvia tutti i provider indipendenti, poi verifica la loro salute.
+                for name in batch:
+                    try:
+                        getattr(containers[name], step)()
+                    except DockerException as exc:
+                        raise HTTPException(502, f"Operazione {step} non riuscita per {name}: {exc}") from exc
+                    desired.record([name], step)
+                if step == "start":
+                    for name in batch:
+                        if name in HEALTH_PROVIDERS and any(name in DEPENDENCIES.get(n, ()) for n in containers):
+                            try:
+                                _wait_healthy(containers[name], name)
+                            except DockerException as exc:
+                                raise HTTPException(502, f"Healthcheck non riuscito per {name}: {exc}") from exc
+        return _service_status(_snapshot(client), sid)
 
 
 @app.post("/api/services/{sid}/start")
@@ -331,45 +377,54 @@ def list_modes():
 
 @app.post("/api/modes/{mid}/apply")
 def apply_mode(mid: str):
-    """Accende o spegne in blocco i gruppi della modalita'. I container non ancora creati si saltano; gli altri si fermano
-    (o si avviano) a 4 per volta, cosi' un gruppo grosso non aspetta i 10 secondi di arresto di ogni container uno dopo l'altro."""
+    """Applica la modalità a lotti di dipendenze, fino a quattro container in parallelo."""
     if mid not in MODES:
         raise HTTPException(404, f"Modalita' sconosciuta: {mid}")
+    with _exclusive_operation():
+        return _apply_mode(mid)
+
+
+def _apply_mode(mid: str):
     mode = MODES[mid]
     action = mode["action"]
     client = _client()
-    targets: list[str] = []
+    targets = []
+    optional = set()
     for sid in mode["services"]:
         meta = SERVICES[sid]
         if action == "stop" and not meta.get("allow_stop", True):
-            continue  # Tailscale: fermarlo farebbe perdere l'accesso
+            continue
         targets.extend(meta["containers"])
+        optional.update(meta.get("optional", ()))
+    selected = set(targets)
+    skipped = set()
 
-    def one(name: str):
+    def one(name):
         try:
+            # Una dipendenza opzionale assente (Gluetun) non blocca qBittorrent.
+            if action == "start" and (set(DEPENDENCIES.get(name, ())) & (skipped - optional)):
+                return name, "skipped"
             c = client.containers.get(name)
             getattr(c, action)()
             desired.record([name], action)
+            if action == "start" and name in HEALTH_PROVIDERS and any(name in DEPENDENCIES.get(n, ()) for n in selected):
+                _wait_healthy(c, name)
             return name, "ok"
         except NotFound:
             return name, "skipped"
-        except DockerException as exc:
-            return name, f"error: {exc}"
+        except (DockerException, HTTPException) as exc:
+            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            return name, f"error: {detail}"
 
-    # Chi fornisce la rete ad altri container (gluetun per qBittorrent) deve partire PRIMA e fermarsi DOPO: `docker start` di un
-    # container che usa la rete di uno fermo da' errore. Quindi in sequenza, fuori dal gruppo parallelo.
-    providers = [n for n in targets if n in NETWORK_PROVIDERS]
-    others = [n for n in targets if n not in NETWORK_PROVIDERS]
-    results: list[tuple[str, str]] = []
+    results = []
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="mode") as pool:
-        if action == "start":
-            results += [one(n) for n in providers]
-        results += list(pool.map(one, others))
-        if action != "start":
-            results += [one(n) for n in providers]
-    errors = [f"{n} ({r[7:]})" for n, r in results if r.startswith("error")]
-    if errors:
-        raise HTTPException(502, "Alcuni container non hanno risposto: " + ", ".join(errors))
+        for batch in operation_batches(targets, action):
+            current = list(pool.map(one, batch))
+            results.extend(current)
+            skipped.update(n for n, r in current if r == "skipped")
+            errors = [f"{n} ({r[7:]})" for n, r in current if r.startswith("error")]
+            if errors:
+                raise HTTPException(502, "Operazione parziale; lotti successivi non eseguiti: " + ", ".join(errors))
     states = _snapshot(client)
     return {
         "mode": mid,

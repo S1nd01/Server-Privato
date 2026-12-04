@@ -18,8 +18,8 @@ Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 1
   `LAN_BIND_ADDR`: mettilo all'IP del server (meglio di `0.0.0.0`) solo se serve (es. TV, un familiare) e limita le porte con il firewall.
   Prima c'era un unico `BIND_ADDR` per tutti: con `0.0.0.0` apriva in LAN anche Unmanic e Maintainerr (senza password), qBittorrent e gli arr.
 - Il DNS di Pi-hole ascolta su `127.0.0.1` finché non decidi diversamente (`PIHOLE_DNS_BIND`).
-- Radarr, Sonarr, Prowlarr e qBittorrent non sono pubblicati in Tailscale (solo Seerr lo è): sono pannelli di amministrazione.
-  Imposta in ciascuno un utente e una password al primo accesso (docs/seerr.md). Il Seerr raggiungibile da Tailscale usa gli utenti di Jellyfin.
+- Radarr (7878), Sonarr (8989), Prowlarr (9696), qBittorrent (8080) e Bazarr (6767) sono pubblicati nella tailnet tramite HTTPS, come definito in `tailscale/serve.json`: sono interfacce amministrative, non servizi destinati a tutti gli utenti. Non sono pubblici su Internet per questo solo fatto.
+  Limita queste porte, oltre a Portainer (9443), Pi-hole (8053), Beszel (8090), Uptime Kuma (3001), Unmanic (8888) e Maintainerr (6246), ai soli amministratori con le ACL/grants della tailnet. Verifica da un dispositivo non amministratore che i collegamenti diretti siano negati. Imposta credenziali individuali dove supportate; Seerr (5055) usa gli utenti di Jellyfin. Gli account standard del pannello filtrano i collegamenti, non autorizzano né bloccano le singole applicazioni.
 - Unmanic e Maintainerr non chiedono password di serie: stanno su `127.0.0.1` e si raggiungono solo da Tailscale. Beszel e il suo agente non pubblicano nulla in più
   (socket condiviso); l'agente monta il socket Docker (vedi *Socket Docker* sotto: il `:ro` non lo rende innocuo).
 - Unbound sta su una rete Docker privata (`10.89.53.0/28`) condivisa solo con Pi-hole e non pubblica porte.
@@ -69,7 +69,7 @@ Limiti da conoscere:
 - **Beszel agent resta sul socket.** Sta in rete host, quindi non entra nelle reti interne dei proxy e servirebbe pubblicare una porta sul computer; inoltre per i proxy
   per socket sono segnalati scollegamenti dopo qualche ora (issue 11notes/docker-socket-proxy #10: proxy diverso, non verificato con questo). Se vuoi toglierlo dal socket,
   prova `docker-proxy-ro` e tieni d'occhio i log dell'agente per un paio di giorni.
-- Un servizio compromesso con il socket completo (Portainer, Beszel agent) resta root sul server: per questo il pannello richiede un token e le porte sono locali.
+- Un servizio compromesso con il socket completo (Portainer, Beszel agent) resta root sul server: per questo il pannello richiede un account amministrativo (il token è solo per la migrazione) e le porte host sono locali; limita anche l'accesso via Tailscale.
 
 ## Servizi aggiunti: scambio file, sincronizzazione, convertitore, VPN, copia fuori sede
 
