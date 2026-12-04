@@ -13,8 +13,8 @@ Dalla radice del repository:
 ```bash
 docker compose up -d unbound
 python3 src/scripts/check-adguard-config.py
-docker compose -f compose.adguard.yml up -d
-docker compose -f compose.adguard.yml ps
+docker compose -p homeserver-adguard -f compose.adguard.yml up -d
+docker compose -p homeserver-adguard -f compose.adguard.yml ps
 ```
 
 Aprire http://127.0.0.1:8054 sul server. Da un altro PC utilizzare un tunnel SSH
@@ -71,13 +71,13 @@ devono autorizzare il DNS ai client e riservare le interfacce admin agli amminis
    di COMPOSE_FILE esistenti (VPN inclusa) e aggiungere in coda
    `compose.pihole-web-only.yml`. Se COMPOSE_FILE non esiste, usare
    `COMPOSE_FILE=compose.yaml:compose.override.yml:compose.pihole-web-only.yml`.
-2. Validare con `docker compose config --quiet`; poi
+2. Validare con `docker compose config --quiet` e `python3 src/scripts/check-adguard-config.py --production` (controlla IP privato e presenza sull'host); poi
    `docker compose up -d --force-recreate pihole` libera la porta 53 senza
    cancellare la configurazione di Pi-hole.
 3. Avviare AdGuard sulla porta di produzione:
 
 ```bash
-docker compose -f compose.adguard.yml -f compose.adguard.production.yml up -d
+docker compose -p homeserver-adguard -f compose.adguard.yml -f compose.adguard.production.yml up -d
 ```
 
 4. Verificare subito con `dig @IP_LAN_REALE example.com` e `dig @IP_LAN_REALE
@@ -92,13 +92,13 @@ docker compose -f compose.adguard.yml -f compose.adguard.production.yml up -d
 Fermare prima AdGuard in produzione:
 
 ```bash
-docker compose -f compose.adguard.yml -f compose.adguard.production.yml stop adguard
+docker compose -p homeserver-adguard -f compose.adguard.yml -f compose.adguard.production.yml stop adguard
 ```
 
 Rimuovere solo `compose.pihole-web-only.yml` da COMPOSE_FILE e ripristinare
 le impostazioni DNS originali (compreso router/Tailscale se cambiati). Eseguire
 `docker compose up -d --force-recreate pihole unbound` e verificare il DNS
-sull'IP LAN. Per tornare alla prova locale: `docker compose -f compose.adguard.yml up -d`.
+sull'IP LAN. Per tornare alla prova locale: `docker compose -p homeserver-adguard -f compose.adguard.yml up -d`.
 Non usare `down -v` sul server: cancellerebbe i dati del progetto AdGuard.
 
 ## 5. Limiti e backup
@@ -112,7 +112,7 @@ Non usare `down -v` sul server: cancellerebbe i dati del progetto AdGuard.
   (configurazione e workdir) a container fermo e conservarli in un backup cifrato.
   Contengono hash password, regole e potenzialmente cronologia DNS.
 - Non attivare DHCP, non pubblicare l'admin in LAN e non abilitare accesso DNS WAN.
-- La CI controlla configurazioni e avvio iniziale; filtraggio, upstream reale,
+- La CI controlla configurazioni, avvio iniziale e filtro DNS su un upstream simulato; upstream Unbound reale,
   firewall e migrazione vanno collaudati sul server.
 
 Fonti: https://adguard-dns.io/kb/adguard-home/docker/

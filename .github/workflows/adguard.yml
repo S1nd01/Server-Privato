@@ -17,17 +17,19 @@ jobs:
       - name: Avvio isolato e controllo interfaccia iniziale
         run: |
           docker network create --subnet 10.89.53.0/28 homeserver_dns
-          docker compose -f compose.adguard.yml up -d
+          docker compose -p homeserver-adguard -f compose.adguard.yml up -d
           for i in $(seq 1 30); do
             if curl -fsSL --max-time 3 http://127.0.0.1:8054/ >/dev/null; then
               exit 0
             fi
             sleep 2
           done
-          docker compose -f compose.adguard.yml logs
+          docker compose -p homeserver-adguard -f compose.adguard.yml logs
           exit 1
+      - name: Verifica DNS UDP/TCP e regola di blocco
+        run: python3 src/scripts/test-adguard-ci.py
       - name: Pulizia ambiente di test
         if: always()
         run: |
-          docker compose -f compose.adguard.yml down -v
+          docker compose -p homeserver-adguard -f compose.adguard.yml down -v
           docker network rm homeserver_dns || true

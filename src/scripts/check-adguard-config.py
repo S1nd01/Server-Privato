@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Verifica il Compose opzionale AdGuard senza avviare container."""
+import ipaddress
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,3 +58,31 @@ legacy = config("compose.yaml", "compose.override.yml",
 assert ports(legacy["services"]["pihole"]) == {("127.0.0.1", "8053", 80, "tcp")}
 assert not legacy["services"]["unbound"].get("ports")
 print("OK: isolamento, volumi, porte di prova e migrazione DNS")
+
+
+if len(sys.argv) > 1:
+    if sys.argv[1:] != ["--production"]:
+        sys.exit("Uso: check-adguard-config.py [--production]")
+    cmd = ["docker", "compose", "-p", "homeserver-adguard",
+           "-f", "compose.adguard.yml", "-f", "compose.adguard.production.yml",
+           "config", "--format", "json"]
+    actual = json.loads(subprocess.check_output(cmd, cwd=ROOT))
+    actual_ports = ports(actual["services"]["adguard"])
+    binds = {host for host, _, target, _ in actual_ports if target == 53}
+    if len(binds) != 1:
+        sys.exit("ERRORE: serve un unico IP LAN per DNS TCP/UDP")
+    try:
+        address = ipaddress.IPv4Address(binds.pop())
+    except (ValueError, TypeError):
+        sys.exit("ERRORE: ADGUARD_DNS_BIND deve essere un indirizzo IPv4 LAN")
+    private = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    if not any(address in ipaddress.ip_network(net) for net in private):
+        sys.exit("ERRORE: ADGUARD_DNS_BIND deve essere un IP privato RFC1918 specifico")
+    interfaces = json.loads(subprocess.check_output(["ip", "-j", "-4", "addr", "show"]))
+    if not any(info.get("local") == str(address) for interface in interfaces
+               for info in interface.get("addr_info", [])):
+        sys.exit("ERRORE: l'IP LAN non è assegnato al server")
+    if actual_ports != {("127.0.0.1", "8054", 3000, "tcp"),
+                        (str(address), "53", 53, "tcp"), (str(address), "53", 53, "udp")}:
+        sys.exit("ERRORE: porte di produzione inattese")
+    print("OK: IP di produzione assegnato al server. Verificare anche firewall e ACL.")
