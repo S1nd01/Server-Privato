@@ -125,3 +125,40 @@ def test_standard_vede_solo_i_servizi(frontend_url):
             expect(page.get_by_role("link", name="Apri Jellyfin")).to_have_attribute("href", "http://127.0.0.1:8096")
             expect(page.get_by_role("navigation")).to_have_count(0)
             assert set(requested) == {"/api/session", "/api/services"}
+
+
+def test_refresh_sessione_scaduta_non_mostra_pannello_admin(frontend_url):
+    active = True
+    services_requests = 0
+
+    def api(route):
+        nonlocal services_requests
+        path = route.request.url.removeprefix(frontend_url).split("?", 1)[0]
+        if not active:
+            route.fulfill(status=401, json={"detail": "Accedi al pannello"})
+        elif path == "/api/session":
+            route.fulfill(json={"username": "admin", "role": "admin"})
+        elif path == "/api/services":
+            services_requests += 1
+            route.fulfill(json=[{"id": "jellyfin", "name": "Jellyfin",
+                                 "status": "running", "containers": [], "can_stop": True}])
+        elif path == "/api/modes":
+            route.fulfill(json=[])
+        elif path == "/api/backup/status":
+            route.fulfill(json={"initialized": False})
+        else:
+            route.fulfill(json={})
+
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/api/**", api)
+            page.goto(frontend_url)
+            expect(page.get_by_role("navigation")).to_be_visible()
+            expect(page.get_by_text("Jellyfin", exact=True)).to_be_visible()
+            assert services_requests >= 1
+            active = False
+            page.get_by_role("button", name="Aggiorna", exact=True).click()
+            expect(page.get_by_role("navigation")).to_have_count(0)
+            expect(page.get_by_text("Sessione scaduta. Accedi di nuovo.")).to_be_visible()
+            expect(page.get_by_label("Username")).to_be_visible()
