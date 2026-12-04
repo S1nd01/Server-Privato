@@ -54,16 +54,14 @@ def audit(root, required):
             except (OSError, sqlite3.Error, ValueError, EOFError) as exc:
                 results.append({"component": name, "artifact": path.name,
                                 "status": "failed", "error": type(exc).__name__})
-    # Restic del pannello monta DATA_DIR in /data: scegliere esplicitamente
+    # Restic del pannello monta DATA_DIR in /source: scegliere esplicitamente
     # la sottocartella che contiene panel, vaultwarden e immich/upload.
     check("panel", regular_files(root / "panel", "accounts.sqlite3"), sqlite_check)
     # Il dump coerente di Vaultwarden ha precedenza sui database live.
-    vw = regular_files(root / "vaultwarden", "db.sqlite3*.sqlite3")
-    if not vw:
-        vw = regular_files(root / "vaultwarden", "db_*.sqlite3")
-    check("vaultwarden", vw[-1:] or regular_files(root / "vaultwarden", "db.sqlite3"), sqlite_check)
+    vw = [p for p in regular_files(root / "vaultwarden", "db*.sqlite3") if p.name != "db.sqlite3"]
+    check("vaultwarden", sorted(vw, key=lambda p: p.stat().st_mtime)[-1:] or regular_files(root / "vaultwarden", "db.sqlite3"), sqlite_check)
     dumps = regular_files(root / "immich/upload/backups", "*.sql.gz")
-    check("immich", dumps[-1:], gzip_check)
+    check("immich", sorted(dumps, key=lambda p: p.stat().st_mtime)[-1:], gzip_check)
     failed = any(r["status"] == "failed" or
                  (r["component"] in required and r["status"] == "missing") for r in results)
     return {"scope": "offline-artifacts", "passed": not failed, "checks": results}
