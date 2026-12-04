@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import Request, urlopen
+from urllib.request import Request, ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src/backend"))
@@ -59,7 +59,7 @@ def notify(config, message):
         credentials = (user + ":" + config.get("DIUN_NTFY_PASSWORD", "")).encode()
         headers["Authorization"] = "Basic " + base64.b64encode(credentials).decode("ascii")
     req = Request("http://127.0.0.1:2586/" + topic, data=message.encode(), headers=headers, method="POST")
-    with urlopen(req, timeout=10) as response:
+    with build_opener(ProxyHandler({})).open(req, timeout=10) as response:
         if not 200 <= response.status < 300:
             raise OSError("Invio ntfy non riuscito")
 
@@ -91,7 +91,7 @@ def sample(data_dir, config, enable_notify):
     cpu_temps = [t["celsius"] for t in temps if t["kind"] == "cpu"]
     battery = [b for b in power["batteries"] if b["status"] == "Discharging" and b["charge_percent"] is not None]
     ac = power["ac_online"]
-    # Una batteria in scarica è un secondo riscontro; su host senza batteria non assumiamo un blackout.
+    # Su host senza batteria non assumiamo un blackout.
     blackout = False if ac is True else True if ac is False and power["batteries"] else None
     low = any(b["charge_percent"] <= 20 for b in battery) if battery else False if ac is True else None
     disk_high = any(d["used"] / (d["used"] + d["available"]) >= .8 for d in storage if d["used"] + d["available"] > 0) if storage else None

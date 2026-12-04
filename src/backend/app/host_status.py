@@ -49,9 +49,10 @@ def power(root=SYS / "power_supply"):
             if number(p / "present") == 0:
                 continue
             full, design = number(p / "energy_full"), number(p / "energy_full_design")
+            charge_full, charge_design = number(p / "charge_full"), number(p / "charge_full_design")
             health = ratio(full, design)
             if health is None:
-                health = ratio(number(p / "charge_full"), number(p / "charge_full_design"))
+                health = ratio(charge_full, charge_design)
             capacity = number(p / "capacity")
             status = read(p / "status")
             rate = number(p / "power_now")
@@ -65,8 +66,8 @@ def power(root=SYS / "power_supply"):
             batteries.append({
                 "name": p.name, "status": status, "charge_percent": capacity if capacity is not None and 0 <= capacity <= 100 else None,
                 "health_percent": health, "cycles": number(p / "cycle_count"),
-                "charge_full_mah": number(p / "charge_full") / 1000 if number(p / "charge_full") is not None else None,
-                "charge_design_mah": number(p / "charge_full_design") / 1000 if number(p / "charge_full_design") is not None else None,
+                "charge_full_mah": charge_full / 1000 if charge_full is not None else None,
+                "charge_design_mah": charge_design / 1000 if charge_design is not None else None,
                 "energy_full_wh": round(full / 1e6, 2) if full is not None else None,
                 "energy_design_wh": round(design / 1e6, 2) if design is not None else None,
                 "remaining_seconds": remaining,

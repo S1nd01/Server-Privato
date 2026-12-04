@@ -21,9 +21,10 @@ export default function HostStatusPage({ data }) {
   if (!data) return <Card title="Telemetria del PC"><Empty>In attesa dei dati del sistema…</Empty></Card>;
   const { cpu, memory, disks, monitor, smart } = data;
   // Preferire il campione host quando il container non vede i sensori fisici.
-  const power = monitor?.power?.batteries?.length || monitor?.power?.ac_online != null ? monitor.power : data.power;
-  const temperatures = monitor?.temperatures?.length ? monitor.temperatures : data.temperatures;
-  const fans = monitor?.fans?.length ? monitor.fans : (data.fans || []);
+  const fallbackPower = !data.power.batteries.length && data.power.ac_online == null && monitor?.power;
+  const power = fallbackPower || data.power;
+  const temperatures = data.temperatures.length ? data.temperatures : (monitor?.temperatures || []);
+  const fans = data.fans?.length ? data.fans : (monitor?.fans || []);
   const ram = diff(memory.total, memory.available);
   const swap = diff(memory.swap_total, memory.swap_free);
   const ac = power.ac_online;
@@ -45,7 +46,7 @@ export default function HostStatusPage({ data }) {
         </div>
         {warnings.length > 0 && <div className="warning-box" role="status">{warnings.map(w => <p key={w}>{w}</p>)}</div>}
       </Card>
-      <Card title="Batteria e alimentazione" subtitle="Carica attuale e capacità residua sono misure distinte.">
+      <Card title="Batteria e alimentazione" subtitle={"Carica attuale e capacità residua sono misure distinte." + (fallbackPower ? " Campione host: " + formatDate(new Date(monitor.timestamp * 1000)) : "")}>
         {!power.batteries.length && <Empty>Nessuna batteria rilevata o sensori non accessibili.</Empty>}
         {power.batteries.map(b => (
           <section key={b.name} className="page-stack" aria-label={"Batteria " + b.name}>
@@ -67,7 +68,7 @@ export default function HostStatusPage({ data }) {
           <Metric name="Swap utilizzata" value={memory.swap_total === 0 ? "Non configurata" : number(pct(swap, memory.swap_total), "%")} progress={pct(swap, memory.swap_total)} detail={formatBytes(swap) + " / " + formatBytes(memory.swap_total) + " · l’occupazione non misura da sola la pressione RAM."} />
         </div>
       </Card>
-      <Card title="Temperature" subtitle="Sensori identificati dal driver Linux; i sensori generici non vengono attribuiti alla CPU.">
+      <Card title="Temperature" subtitle={"Sensori identificati dal driver Linux; i sensori generici non vengono attribuiti alla CPU." + (!data.temperatures.length && temperatures.length ? " Campione host: " + formatDate(new Date(monitor.timestamp * 1000)) : "")}>
         {temperatures.length ? <div className="resource-table"><table><thead><tr><th>Sensore</th><th>Tipo</th><th>Temperatura</th></tr></thead><tbody>
           {temperatures.map(t => <tr key={t.id}><th scope="row">{t.label}</th><td>{{cpu:"CPU", storage:"Disco", other:"Altro"}[t.kind]}</td><td>{number(t.celsius, " °C")}</td></tr>)}
         </tbody></table></div> : <Empty>Sensori non disponibili su questo sistema.</Empty>}

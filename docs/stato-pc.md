@@ -36,7 +36,7 @@ Per la pianificazione permanente, usare crontab -e con il percorso assoluto real
 
     * * * * * /usr/bin/python3 /percorso/Server-Privato/src/scripts/pc-monitor.py --notify
 
-La cron deve essere attiva; verificare systemctl is-active cron. I campioni scadono dopo 5 minuti. Rimuovere la riga per disattivare. Non avviare più pianificazioni in parallelo.
+La cron deve essere attiva; verificare systemctl is-active cron. I campioni scadono dopo 5 minuti. I sensori in tempo reale hanno precedenza sul report host quando disponibili. Rimuovere la riga per disattivare. Non avviare più pianificazioni in parallelo.
 
 ## SMART
 
