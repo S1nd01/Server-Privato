@@ -392,3 +392,7 @@ Server-Privato/
 - Spegnimento programmato e limiti di RAM calibrati sull'uso reale.
 - Navidrome per la musica.
 - Una copia dei backup fuori casa.
+
+## Proxmox VE (opzionale)
+
+Per preparare la migrazione a una VM Docker e LXC separati per DNS/accesso amministrativo, vedi [guida Proxmox](docs/proxmox.md). L'installazione attuale non cambia senza intervento esplicito.

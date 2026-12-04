@@ -1,0 +1,30 @@
+{
+  "bridge": "vmbr0",
+  "storage": "local-lvm",
+  "iso": "local:iso/REPLACE-WITH-DEBIAN-AMD64.iso",
+  "template": "local:vztmpl/REPLACE-WITH-DEBIAN-AMD64.tar.zst",
+  "guests": {
+    "homeserver": {
+      "vmid": 100,
+      "cores": 4,
+      "memory": 10240,
+      "disk_gib": 64
+    },
+    "dns": {
+      "vmid": 101,
+      "cores": 1,
+      "memory": 1024,
+      "disk_gib": 8,
+      "ip": "192.0.2.101/24",
+      "gateway": "192.0.2.1"
+    },
+    "access": {
+      "vmid": 102,
+      "cores": 1,
+      "memory": 512,
+      "disk_gib": 8,
+      "ip": "192.0.2.102/24",
+      "gateway": "192.0.2.1"
+    }
+  }
+}
