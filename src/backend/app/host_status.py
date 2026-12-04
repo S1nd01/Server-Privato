@@ -1,5 +1,6 @@
 """Telemetria Linux in sola lettura, senza Docker, shell o accesso ai dispositivi."""
 import os
+import json
 import re
 import shutil
 import threading
@@ -57,9 +58,15 @@ def power(root=SYS / "power_supply"):
             energy = number(p / "energy_now")
             # Non stimare autonomia da una lettura a corrente zero o in carica.
             remaining = round(energy / rate * 3600) if status == "Discharging" and rate and rate > 0 and energy is not None and energy >= 0 else None
+            if remaining is None and status == "Discharging":
+                charge, current = number(p / "charge_now"), number(p / "current_now")
+                if charge is not None and charge >= 0 and current and current > 0:
+                    remaining = round(charge / current * 3600)
             batteries.append({
                 "name": p.name, "status": status, "charge_percent": capacity if capacity is not None and 0 <= capacity <= 100 else None,
                 "health_percent": health, "cycles": number(p / "cycle_count"),
+                "charge_full_mah": number(p / "charge_full") / 1000 if number(p / "charge_full") is not None else None,
+                "charge_design_mah": number(p / "charge_full_design") / 1000 if number(p / "charge_full_design") is not None else None,
                 "energy_full_wh": round(full / 1e6, 2) if full is not None else None,
                 "energy_design_wh": round(design / 1e6, 2) if design is not None else None,
                 "remaining_seconds": remaining,
@@ -142,6 +149,33 @@ def disks(paths=(("Dati", "/data/datadir"), ("Foto", "/data/photos"))):
     return list(groups.values())
 
 
+def fans(root=SYS):
+    result = []
+    for p in entries(root / "hwmon", "hwmon*"):
+        driver = read(p / "name") or p.name
+        for f in entries(p, "fan*_input"):
+            rpm = number(f)
+            if rpm is not None and 0 <= rpm <= 100000:
+                result.append({"id": p.name + "/" + f.name, "label": driver + " · " + f.name.removesuffix("_input"), "rpm": rpm})
+    return result[:64]
+
+
+def read_report(path, max_age):
+    """Report opzionale del monitor host. Un file vecchio non equivale a un monitor attivo."""
+    try:
+        with path.open() as f:
+            raw = f.read(65537)
+        if len(raw) > 65536:
+            return None
+        data = json.loads(raw)
+        age = time.time() - float(data["timestamp"])
+        if not 0 <= age < max_age:
+            return None
+        return data
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def snapshot():
     global _previous_cpu, _cached, _cached_at
     with _lock:
@@ -164,7 +198,9 @@ def snapshot():
             "sampled_at": datetime.now(timezone.utc).isoformat(),
             "cpu": {"model": model, "logical_cores": os.cpu_count(), "percent": cpu, "load": list(os.getloadavg())},
             "uptime_seconds": uptime, "memory": memory(), "power": power(),
-            "temperatures": temperatures(), "disks": disks(),
+            "temperatures": temperatures(), "fans": fans(), "disks": disks(),
+            "monitor": read_report(Path("/data/panel/pc-monitor-report.json"), 300),
+            "smart": read_report(Path("/data/panel/pc-smart-report.json"), 172800),
         }
         _cached_at = now
         return _cached

@@ -19,7 +19,11 @@ function Metric({ name, value, detail, progress }) {
 
 export default function HostStatusPage({ data }) {
   if (!data) return <Card title="Telemetria del PC"><Empty>In attesa dei dati del sistema…</Empty></Card>;
-  const { cpu, memory, power, temperatures, disks } = data;
+  const { cpu, memory, disks, monitor, smart } = data;
+  // Preferire il campione host quando il container non vede i sensori fisici.
+  const power = monitor?.power?.batteries?.length || monitor?.power?.ac_online != null ? monitor.power : data.power;
+  const temperatures = monitor?.temperatures?.length ? monitor.temperatures : data.temperatures;
+  const fans = monitor?.fans?.length ? monitor.fans : (data.fans || []);
   const ram = diff(memory.total, memory.available);
   const swap = diff(memory.swap_total, memory.swap_free);
   const ac = power.ac_online;
@@ -49,7 +53,7 @@ export default function HostStatusPage({ data }) {
             <div className="resource-grid">
               <Metric name="Carica attuale" value={number(b.charge_percent, "%")} progress={b.charge_percent} />
               <Metric name="Salute batteria" value={number(b.health_percent, "%")} detail="Capacità massima rispetto alla capacità di fabbrica." />
-              <Metric name="Capacità massima" value={number(b.energy_full_wh, " Wh")} detail={"Nominale: " + number(b.energy_design_wh, " Wh")} />
+              <Metric name="Capacità massima" value={b.energy_full_wh != null ? number(b.energy_full_wh, " Wh") : number(b.charge_full_mah, " mAh")} detail={"Nominale: " + (b.energy_design_wh != null ? number(b.energy_design_wh, " Wh") : number(b.charge_design_mah, " mAh"))} />
               <Metric name="Autonomia stimata" value={b.remaining_seconds == null ? "Non disponibile" : formatDuration(b.remaining_seconds)} detail="Stima istantanea disponibile solo durante la scarica." />
               <Metric name="Cicli di carica" value={number(b.cycles)} />
               <Metric name="Soglie di ricarica" value={b.charge_start_percent == null && b.charge_stop_percent == null ? "Non esposte dal driver" : number(b.charge_start_percent, "%") + " / " + number(b.charge_stop_percent, "%")} />
@@ -67,11 +71,34 @@ export default function HostStatusPage({ data }) {
         {temperatures.length ? <div className="resource-table"><table><thead><tr><th>Sensore</th><th>Tipo</th><th>Temperatura</th></tr></thead><tbody>
           {temperatures.map(t => <tr key={t.id}><th scope="row">{t.label}</th><td>{{cpu:"CPU", storage:"Disco", other:"Altro"}[t.kind]}</td><td>{number(t.celsius, " °C")}</td></tr>)}
         </tbody></table></div> : <Empty>Sensori non disponibili su questo sistema.</Empty>}
+        {fans.length > 0 && <div className="resource-grid">{fans.map(f => <Metric key={f.id} name={f.label} value={number(f.rpm, " RPM")} />)}</div>}
       </Card>
       <Card title="Spazio disco" subtitle="Filesystem delle cartelle dati e foto, senza duplicare lo stesso disco.">
         {disks.length ? <div className="resource-grid">{disks.map(d => (
           <Metric key={d.labels.join(", ")} name={d.labels.join(" / ")} value={number(pct(d.used, d.used + d.available), "%")} progress={pct(d.used, d.used + d.available)} detail={formatBytes(d.available) + " disponibili · " + formatBytes(d.total) + " totali"} />
         ))}</div> : <Empty>Filesystem dei dati non rilevati.</Empty>}
+      </Card>
+      <Card title="Salute dei dischi (SMART)" subtitle="Report opzionale letto sul sistema host; nessun dispositivo montato nel backend.">
+        {!smart?.devices?.length ? <Empty>Nessun report SMART recente. Configura il monitor host (docs/stato-pc.md).</Empty> : <>
+          <p>Ultimo rilevamento: {formatDate(new Date(smart.timestamp * 1000))}</p>
+          {smart.devices.map(d => <section key={d.device} className="page-stack">
+            <h3>{d.model || d.device}</h3>
+            {d.error ? <Empty>{d.error}</Empty> : <div className="resource-grid">
+              <Metric name="Esito SMART" value={d.passed === true ? "Superato" : d.passed === false ? "Errore" : "Non disponibile"} />
+              <Metric name="Usura nominale" value={number(d.percentage_used, "%")} />
+              <Metric name="Riserva disponibile" value={number(d.available_spare, "%")} />
+              <Metric name="Errori integrità" value={number(d.media_errors)} />
+              <Metric name="Spegnimenti non sicuri" value={number(d.unsafe_shutdowns)} />
+              <Metric name="Ore accensione" value={number(d.power_on_hours, " h")} />
+            </div>}
+          </section>)}
+        </>}
+      </Card>
+      <Card title="Monitoraggio H24" subtitle="Controlli anche a pannello chiuso tramite pianificazione sul PC.">
+        <p>{monitor ? "Ultimo campione host: " + formatDate(new Date(monitor.timestamp * 1000)) : "Monitor host non configurato o campione scaduto."}</p>
+        <p>Notifiche ntfy: {monitor?.notifications_enabled ? "Abilitate" : "Non attive"}.</p>
+        {monitor?.notification_errors?.length > 0 && <div className="inline-error" role="alert">Invio di uno o più avvisi non riuscito.</div>}
+        <p>Le azioni automatiche sui servizi e lo spegnimento del PC non sono abilitate.</p>
       </Card>
       <Card title="Monitoraggio storico">
         <p>Per serie temporali, storico dei consumi e notifiche, usa Beszel dalla pagina dei servizi. Questa pagina mostra lo stato istantaneo.</p>
