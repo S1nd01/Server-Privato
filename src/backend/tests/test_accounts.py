@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app import accounts, auth, main
+from app import accounts, auth, host_routes, main, session_routes
 
 ADMIN_PASSWORD = "Quattro fiumi corrono verso il mare"
 STANDARD_PASSWORD = "La bicicletta blu gira intorno al mondo"
@@ -16,7 +16,7 @@ def setup_accounts(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "_fails", {})
     monkeypatch.setenv("API_TOKEN", "x" * 40)
     monkeypatch.delenv("API_TOKEN_HASH", raising=False)
-    monkeypatch.setattr(main.login_history, "daily_counts", lambda **kwargs: [])
+    monkeypatch.setattr(session_routes.login_history, "daily_counts", lambda **kwargs: [])
     monkeypatch.setattr(main, "_client", lambda: SimpleNamespace())
     monkeypatch.setattr(main, "_snapshot", lambda client: {"jellyfin": "running"})
     accounts.save_user("admin", ADMIN_PASSWORD, admin=True)
@@ -70,7 +70,7 @@ def test_account_e_isolamento_dei_ruoli(setup_accounts):
 def test_conferma_riavvio_e_revoca_sessione(setup_accounts, tmp_path, monkeypatch):
     request = tmp_path / "reboot.request"
     monkeypatch.setenv("PANEL_HOST_REBOOT", "1")
-    monkeypatch.setattr(main, "_REBOOT_REQUEST", request)
+    monkeypatch.setattr(host_routes, "_REBOOT_REQUEST", request)
     with TestClient(main.app, base_url="https://localhost") as admin:
         assert login(admin, "admin", ADMIN_PASSWORD).status_code == 200
         assert admin.post("/api/host/reboot", headers=WRITE, json={"password": "errata"}).status_code == 403

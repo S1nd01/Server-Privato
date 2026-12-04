@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.58: evita il cambio implicito del runner
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +44,9 @@ jobs:
           python -m pip install playwright==1.58.0
           python -m playwright install --with-deps chromium
           python -m pytest -q src/frontend/tests
+  restore:
+    runs-on: ubuntu-24.04
+    steps:
       - name: Ripristino Restic con dati di prova
         run: |
           dir=$(mktemp -d)
