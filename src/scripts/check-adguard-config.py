@@ -37,10 +37,9 @@ assert pilot["networks"]["dns"]["external"]
 assert pilot["networks"]["dns"]["name"] == "homeserver_dns"
 assert set(service["networks"]) == {"dns"}
 assert service["read_only"] and not service.get("privileged", False)
-assert service["user"] == "65534:65534"
-assert str(service["sysctls"]["net.ipv4.ip_unprivileged_port_start"]) == "53"
+assert service["user"] == "0:0"
 assert service["cap_drop"] == ["ALL"]
-assert service["cap_add"] == ["NET_BIND_SERVICE"]
+assert set(service["cap_add"]) == {"NET_BIND_SERVICE", "DAC_OVERRIDE"}
 assert set(v["target"] for v in service["volumes"]) == {
     "/opt/adguardhome/conf", "/opt/adguardhome/work"}
 assert all(v["type"] == "volume" for v in service["volumes"])

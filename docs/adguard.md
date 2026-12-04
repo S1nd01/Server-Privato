@@ -3,7 +3,7 @@
 AdGuard Home è un'alternativa a Pi-hole; Unbound resta il resolver ricorsivo.
 Il progetto Compose separato `homeserver-adguard` non modifica la configurazione
 del server principale, il router, il DNS di sistema o le regole Tailscale.
-L'immagine ufficiale è fissata alla versione v1.0.1 e al digest multiarch. Il container usa l'utente non root nobody (UID/GID 65534), proprietario delle directory nell'immagine ufficiale. Aggiornarla esplicitamente
+L'immagine ufficiale è fissata alla versione v1.0.1 e al digest multiarch. Il wizard v1.0.1 richiede l'utente root nel container; manteniamo filesystem in sola lettura, nessun accesso al socket Docker, nessun mount host e soltanto le capacità NET_BIND_SERVICE e DAC_OVERRIDE (necessaria per i volumi inizialmente di nobody). Non equivale a un container privilegiato. Un passaggio a non-root dopo il wizard richiederebbe un ulteriore collaudo di proprietà e permessi. Aggiornarla esplicitamente
 dopo aver verificato le note di rilascio.
 
 ## 1. Collaudo locale senza interrompere Pi-hole
