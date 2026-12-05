@@ -60,6 +60,13 @@ services:
     environment:
       TZ: ${TZ}
       PANEL_HOST_REBOOT: ${PANEL_HOST_REBOOT:-0}
+      CORE_EXCLUSIVE_ENABLED: ${CORE_EXCLUSIVE_ENABLED:-0}
+      CORE_REQUIRE_DOWNLOAD_VPN: ${CORE_REQUIRE_DOWNLOAD_VPN:-0}
+      CORE_RESOURCE_GUARD: ${CORE_RESOURCE_GUARD:-1}
+      CORE_RESERVE_RAM_MIB: ${CORE_RESERVE_RAM_MIB:-512}
+      CORE_RESERVE_DISK_GIB: ${CORE_RESERVE_DISK_GIB:-20}
+      CORE_MAX_CPU_TEMP_C: ${CORE_MAX_CPU_TEMP_C:-85}
+      CORE_REQUIRE_AC: ${CORE_REQUIRE_AC:-0}
       API_TOKEN_HASH: ${API_TOKEN_HASH:-}
       API_TOKEN: ${API_TOKEN:-}   # vecchio metodo in chiaro, solo compatibilita'
       # Niente socket Docker montato: il backend parla con docker-gate, che lascia passare solo cio' che serve (docs/security.md)
@@ -74,6 +81,10 @@ services:
       BACKUP_DISK_DIR: ${BACKUP_DISK_DIR:-}
       BACKUP_MOUNT_PARENT: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
       BACKUP_WARN_DAYS: ${BACKUP_WARN_DAYS:-14}
+      BACKUP_RESERVE_GIB: ${BACKUP_RESERVE_GIB:-2}
+      RESTIC_INCLUDE_MUSIC: ${RESTIC_INCLUDE_MUSIC:-0}
+      RESTIC_INCLUDE_MEDIA: ${RESTIC_INCLUDE_MEDIA:-0}
+      RESTIC_INCLUDE_FILES: ${RESTIC_INCLUDE_FILES:-0}
       RESTIC_KEEP_DAILY: ${RESTIC_KEEP_DAILY:-7}
       RESTIC_KEEP_WEEKLY: ${RESTIC_KEEP_WEEKLY:-4}
       RESTIC_KEEP_MONTHLY: ${RESTIC_KEEP_MONTHLY:-6}
@@ -91,6 +102,10 @@ services:
           propagation: rslave
       - ${RESTIC_PASSWORD_FILE:-/dev/null}:/data/restic-pass:ro
       - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
+      - download_bridge_socket:/run/download-bridge:ro   # socket applicativo Unix, NON Docker
+      - music_bridge_socket:/run/music-bridge:ro
+      - photos_bridge_socket:/run/photos-bridge:ro
+      - media_bridge_socket:/run/media-bridge:ro
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
       - autoheal=true
@@ -140,7 +155,122 @@ services:
       - sync
       - convert
       - romm
+      - music
+      - jd
     restart: unless-stopped
+
+  # ---------- JDownloader 2 (Core esclusivo) ----------
+  jdownloader:
+    image: ${JDOWNLOADER_IMAGE:-ghcr.io/jlesage/jdownloader-2:v26.09.1@sha256:61d6ecd204da56225856060747cba6e29dd70a2dcdf075dfaeb118c4f37ddfce}
+    container_name: jdownloader
+    profiles: [jdownloader]
+    logging: *logging
+    mem_limit: 1024m
+    cpus: "1.0"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+      - /run:rw,nosuid,nodev,size=32m
+    environment:
+      TZ: ${TZ}
+      USER_ID: ${PUID:-1000}
+      GROUP_ID: ${PGID:-1000}
+      UMASK: "0077"
+      JDOWNLOADER_MAX_MEM: "384M"
+      APP_NICENESS: "10"
+      DISPLAY_WIDTH: "1280"
+      DISPLAY_HEIGHT: "720"
+      WEB_AUTHENTICATION: "1"
+      WEB_AUTHENTICATION_TOKEN_VALIDITY_TIME: "4"
+      SECURE_CONNECTION: "1"
+      VNC_LOCALHOST_ONLY: "1"
+      WEB_TERMINAL: "0"
+      WEB_FILE_MANAGER: "0"
+      WEB_HOST_CLIPBOARD_SYNC: "0"
+      WEB_AUDIO: "0"
+      WEB_NOTIFICATION: "0"
+    volumes:
+      - type: bind
+        source: ${DATA_DIR}/jdownloader/config
+        target: /config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATA_DIR}/media/downloads/jdownloader
+        target: /output
+        bind:
+          create_host_path: false
+    networks: [jd]
+    restart: "no"
+    stop_grace_period: 30s
+
+  # ---------- Music API (profilo opzionale, ciclo di vita Core) ----------
+  navidrome:
+    image: ${NAVIDROME_IMAGE:-navidrome/navidrome:0.65.0}
+    container_name: navidrome
+    profiles: [music]
+    user: "${PUID:-1000}:${PGID:-1000}"
+    logging: *logging
+    init: true
+    mem_limit: 512m
+    cpus: "1.5"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      TZ: ${TZ}
+      ND_DATAFOLDER: /data
+      ND_MUSICFOLDER: /music
+      ND_ENFORCENONROOTUSER: "true"
+      ND_ENABLEEXTERNALSERVICES: "false"
+      ND_ENABLESHARING: "false"
+      ND_PLUGINS_ENABLED: "false"
+      ND_ENABLELOGREDACTING: "true"
+      ND_SCANNER_FOLLOWSYMLINKS: "false"
+      ND_SCANNER_SCANONSTARTUP: "true"
+      ND_SCANNER_SCHEDULE: "0"
+      ND_TRANSCODING_MAXCONCURRENT: "1"
+      ND_TRANSCODING_ENABLECANCELLATION: "true"
+      ND_TRANSCODINGCACHESIZE: "100MB"
+    volumes:
+      - type: bind
+        source: ${DATA_DIR}/navidrome/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATA_DIR}/music
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:4533:4533"
+    networks: [music]
+    restart: "no"
+
+  music-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: music-bridge
+    profiles: [music]
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    volumes:
+      - ./src/music-bridge:/app:ro
+      - music_bridge_socket:/run/music-bridge
+    networks: [music]
+    depends_on:
+      - navidrome
+    restart: "no"
 
   # ---------- Immich ----------
   immich-server:
@@ -171,6 +301,25 @@ services:
     labels:
       - autoheal=true
     restart: unless-stopped
+
+  photos-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: photos-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py", "photos"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/library-bridge:/app:ro
+      - photos_bridge_socket:/run/photos-bridge
+    networks: [photos]
+    depends_on:
+      - immich-server
+    restart: "no"
 
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
@@ -253,6 +402,25 @@ services:
     labels:
       - autoheal=true
     restart: unless-stopped
+
+  media-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: media-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py", "media"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/library-bridge:/app:ro
+      - media_bridge_socket:/run/media-bridge
+    networks: [media]
+    depends_on:
+      - jellyfin
+    restart: "no"
 
   # ---------- Plex (docs/plex.md) ----------
   # Alternativa/complemento a Jellyfin sulla stessa cartella media (/media, in sola lettura): Radarr e Sonarr scrivono li', Plex legge.
@@ -379,6 +547,25 @@ services:
     networks:
       - arr   # contenuti non fidati: qui non vede Jellyfin, Vaultwarden, i database ne' il pannello
     restart: unless-stopped
+
+  download-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: download-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/download-bridge:/app:ro
+      - download_bridge_socket:/run/download-bridge
+    networks: [arr]
+    depends_on:
+      - qbittorrent
+    restart: "no"
 
   prowlarr:
     image: ${PROWLARR_IMAGE:-lscr.io/linuxserver/prowlarr:latest}
@@ -765,7 +952,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,photos-bridge,jellyfin,media-bridge,seerr,maintainerr,gluetun,qbittorrent,download-bridge,jdownloader,navidrome,music-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1126,6 +1313,7 @@ services:
   # Ripristino da backup:   docker compose run --rm restic snapshots
   #                         docker compose run --rm restic restore latest --target /restore
   restic:
+    network_mode: none
     image: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
     profiles: ["tools"]
     environment:
@@ -1225,3 +1413,14 @@ networks:
     ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
+
+  music:
+    ipam: { config: [{ subnet: 10.89.27.0/29 }] }
+  jd:
+    ipam: { config: [{ subnet: 10.89.28.0/29 }] }
+
+volumes:
+  download_bridge_socket:
+  music_bridge_socket:
+  photos_bridge_socket:
+  media_bridge_socket:

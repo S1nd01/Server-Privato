@@ -7,8 +7,8 @@
 #
 # Si attiva con ./src/scripts/vpn-setup.sh (scrive le variabili nel .env e la riga COMPOSE_FILE), oppure a mano aggiungendo al .env:
 #   COMPOSE_FILE=compose.yaml:compose.override.yml:compose.vpn.yml
-# (se usi anche compose.tailscale-kernel.yml, elencalo dopo). Poi:  docker compose up -d
-# Si disattiva togliendo quella riga e rilanciando `docker compose up -d` (qBittorrent torna sulla rete `arr`).
+# (se usi anche compose.tailscale-kernel.yml, elencalo dopo). In Core esclusivo:
+# Eco, predisposizione locale dei container da fermi, poi attivazione dal Core (docs/vpn.md).
 #
 # Serve Docker Compose 2.24 o piu' recente (le etichette !reset qui sotto). Serve /dev/net/tun sul computer (c'e' sul Raspberry;
 # in WSL dipende dal kernel). gluetun e' l'UNICO container del progetto con NET_ADMIN: e' il suo mestiere (firewall e tunnel) e
@@ -42,6 +42,7 @@ services:
       WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
       # Porta del web di qBittorrent raggiungibile dalla rete `arr` (Radarr, Sonarr, Tailscale). Il traffico dei peer, invece, resta
       # bloccato in ingresso: per ricevere connessioni serve la porta inoltrata dal provider (docs/vpn.md, "Porta inoltrata").
+      FIREWALL: "on"
       FIREWALL_INPUT_PORTS: "8080"
       FIREWALL_OUTBOUND_SUBNETS: 10.89.14.0/27   # la subnet della rete `arr` (compose.yaml): cambiala insieme a quella
     secrets:
@@ -58,9 +59,10 @@ services:
     # Il controllo di salute e' quello dell'immagine (tunnel attivo e raggiungibilita' verificata). NIENTE etichetta autoheal:
     # un `docker restart` di gluetun lascerebbe qBittorrent attaccato a una rete che non esiste piu'; il tunnel lo ricolleghi
     # gia' da solo, e per riavviare tutto usa il pannello (riavvia i due container nell'ordine giusto) o `docker compose up -d`.
-    restart: unless-stopped
+    restart: "no"
 
   qbittorrent:
+    restart: "no"
     network_mode: "service:gluetun"   # niente rete propria: usa quella di gluetun, cioe' il tunnel
     networks: !reset []
     ports: !reset []

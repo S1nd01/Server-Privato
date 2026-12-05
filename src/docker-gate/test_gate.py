@@ -115,7 +115,8 @@ def test_endpoint_pericolosi_rifiutati():
 
 
 def test_wait_e_rimozione_solo_per_il_job():
-    g = make_gate({JOBID: {"Name": "/restic_job", "Config": {"Labels": {"hs.gate": "1"}, "Image": IMG}}})
+    info = {"Name": "/restic_job", "Config": {"Labels": {"hs.gate": "1"}, "Image": IMG}}
+    g = make_gate({JOBID: info, "restic_job": info})
     ok(g, "POST", "/containers/restic_job/wait")
     ok(g, "POST", f"/containers/{JOBID}/wait")
     ok(g, "DELETE", f"/containers/{JOBID}?force=1")
@@ -379,3 +380,61 @@ def test_pull_restic_fissato_per_digest():
     g = gate.Gate(config)
     ok(g, "POST", f"/images/create?fromImage=restic%2Frestic&tag={digest}")
     no(g, "POST", "/images/create?fromImage=restic%2Frestic&tag=latest")
+
+
+@docker_needed
+def test_reale_core_legacy_restic_job_non_blocca_eco(real, tmp_path, monkeypatch):
+    """Reproduce the deployed failure: old restic_job without hs.gate label."""
+    import docker
+    from app.core import orchestrator as core
+    from app import backup, desired
+    from fastapi import HTTPException
+
+    client, raw, _ = real
+    # fixture real runs synthetic jellyfin; project label is required by Core.
+    raw.containers.get("jellyfin").remove(force=True)
+    service = raw.containers.run(IMG_SVC, ["/usr/bin/sleep", "300"],
+                                 name="jellyfin", detach=True,
+                                 labels={"com.docker.compose.project": "homeserver"})
+    legacy = raw.containers.create(IMG_SVC, ["/usr/bin/sleep", "300"], name="restic_job")
+    monkeypatch.setattr(core, "MANAGED_NAMES", frozenset({"jellyfin"}))
+    monkeypatch.setattr(core, "RETIRED_NAMES", ())
+    monkeypatch.setattr(backup, "STATE_FILE", tmp_path / "backup.json")
+    monkeypatch.setattr(desired, "FILE", tmp_path / "stopped.txt")
+    try:
+        with pytest.raises(docker.errors.APIError) as err:
+            client.containers.get("restic_job").reload()
+        assert err.value.status_code == 403
+        legacy.start()
+        with pytest.raises(HTTPException) as blocked:
+            core.execute(client, "eco")
+        assert blocked.value.status_code == 409
+        service.reload()
+        assert service.status == "running"
+        legacy.stop(timeout=1)
+        legacy.wait(timeout=10)
+        # Docker list may lag behind wait/inspect briefly.
+        for _ in range(50):
+            if any(row.get("State") == "exited" and "/restic_job" in row.get("Names", [])
+                   for row in client.api.containers(all=True)):
+                break
+            time.sleep(0.1)
+        core.execute(client, "eco")
+        service.reload()
+        assert service.status == "exited"
+        legacy.reload()
+        assert legacy.status == "exited"
+        # Gate still denies legacy ID access; no privilege expansion.
+        with pytest.raises(docker.errors.APIError):
+            client.containers.get("restic_job").reload()
+    finally:
+        legacy.remove(force=True)
+        service.start()
+
+
+def test_named_legacy_job_only_inspect():
+    g = make_gate({"restic_job": {"Name": "/restic_job", "Config": {"Labels": {}, "Image": "old"}}})
+    ok(g, "GET", "/containers/restic_job/json")
+    no(g, "POST", "/containers/restic_job/start")
+    no(g, "DELETE", "/containers/restic_job")
+    no(g, "GET", "/containers/restic_job/logs")

@@ -37,6 +37,8 @@ jobs:
         run: |
           python -m pip install -r src/backend/requirements.txt pytest httpx
           python -m pytest -q src/backend/tests src/docker-gate src/telegram
+      - name: Provisioning Core con container sintetici
+        run: bash src/scripts/test-core-provision-ci.sh
       - name: Accesso al pannello e stato dei backup nel browser
         run: |
           npm ci --no-audit --no-fund --prefix src/frontend
@@ -58,5 +60,18 @@ jobs:
           restic init
           restic backup /work/source
           restic check --read-data
-          restic restore latest --target /work/restore
+          restic stats --mode restore-size --json latest | python -c 'import json,sys; assert json.load(sys.stdin)["total_size"] > 0'
+          restic restore latest --verify --target /work/restore
           cmp "$dir/source/prova.txt" "$dir/restore/work/source/prova.txt"
+
+      - name: Restic reale attraverso API e Docker Gate
+        run: python src/scripts/test-restic-ci.py
+
+      - name: Libreria software Copyparty reale
+        run: bash src/scripts/test-copyparty-ci.sh
+
+      - name: Avvio JDownloader reale e login TLS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apache2-utils
+          bash src/scripts/test-jdownloader-ci.sh

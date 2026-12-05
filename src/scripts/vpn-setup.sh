@@ -25,6 +25,8 @@ set_kv() {
 }
 drop_key() { sed -i "/^$1=/d" .env; }
 VPN_FILE="compose.vpn.yml"
+exclusive="${CORE_EXCLUSIVE_ENABLED:-$(get CORE_EXCLUSIVE_ENABLED)}"
+required="${CORE_REQUIRE_DOWNLOAD_VPN:-$(get CORE_REQUIRE_DOWNLOAD_VPN)}"
 
 case "${1:-}" in
   --stato)
@@ -39,6 +41,9 @@ case "${1:-}" in
     fi
     exit 0 ;;
   --disattiva)
+    if [ "$exclusive" = 1 ] || [ "$required" = 1 ]; then
+      die "Core esclusivo: non disattivare la VPN con il vecchio script. Mantieni la policy obbligatoria; vedi docs/vpn.md."
+    fi
     cf="$(get COMPOSE_FILE)"
     if [[ ":$cf:" != *":$VPN_FILE:"* ]]; then echo "La VPN era gia' disattivata."; exit 0; fi
     new="$(printf '%s' "$cf" | tr ':' '\n' | grep -vx "$VPN_FILE" | paste -sd: -)"
@@ -53,6 +58,12 @@ esac
 conf="$1"
 [ -f "$conf" ] || die "File non trovato: $conf"
 [ -f "$VPN_FILE" ] || die "Manca $VPN_FILE nella cartella del progetto."
+if [ "$exclusive" = 1 ] || [ "$required" = 1 ]; then
+  active="$(docker ps --format '{{.Names}}')" || die "Impossibile verificare i container: nessuna modifica."
+  if grep -qxE 'gluetun|qbittorrent' <<<"$active"; then
+    die "Prima termina i download e seleziona Eco dal Core."
+  fi
+fi
 
 # lettura del file WireGuard: [Interface] e [Peer], chiavi in qualsiasi maiuscola/minuscola, spazi attorno al =
 section=""; priv=""; addr=""; pub=""; psk=""; endpoint=""; peers=0
@@ -103,14 +114,24 @@ cf="$(get COMPOSE_FILE)"
 if [ -z "$cf" ]; then cf="compose.yaml:compose.override.yml:$VPN_FILE"
 elif [[ ":$cf:" != *":$VPN_FILE:"* ]]; then cf="$cf:$VPN_FILE"; fi
 set_kv COMPOSE_FILE "$cf"
+if [ "$exclusive" = 1 ]; then
+  set_kv CORE_REQUIRE_DOWNLOAD_VPN 1
+fi
 
-echo "VPN configurata."
+echo "VPN configurata nel .env; nessun container avviato."
 echo "  Chiave privata: $key_file (permessi 600; fanne una copia nel tuo gestore di password: non e' nei backup)"
 echo "  Server VPN:     $host:$port"
 echo "  COMPOSE_FILE=$cf"
 echo
 echo "Passi successivi:"
 echo "  1. docker compose config -q                       (controlla che il compose sia valido)"
-echo "  2. docker compose up -d gluetun qbittorrent       (qBittorrent riparte dietro la VPN)"
-echo "  3. ./src/scripts/vpn-test.sh                      (verifica che l'IP sia quello della VPN e che il kill switch tenga)"
+if [ "$exclusive" = 1 ]; then
+  echo "  2. Mantieni Eco; docker compose up -d --build backend frontend"
+  echo "  3. python3 src/scripts/core-admin.py prepare-vpn --apply"
+  echo "  4. python3 src/scripts/core-admin.py prepare download --apply"
+  echo "  5. Attiva Download dal Core; ./src/scripts/vpn-test.sh (senza torrent in corso)"
+else
+  echo "  2. docker compose up -d gluetun qbittorrent"
+  echo "  3. ./src/scripts/vpn-test.sh"
+fi
 echo "Se usi i tracker privati, leggi prima la sezione dedicata di docs/vpn.md: alcuni vietano o segnalano le VPN."

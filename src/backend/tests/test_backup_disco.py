@@ -23,8 +23,10 @@ TOKEN = "test-token-" + "x" * 32
 
 class FakeContainer:
     def __init__(self, kind="backup", exit_code=0, finished="2026-11-07T17:03:12.123456789Z"):
-        self.status, self.labels = "exited", {"hs.kind": kind}
-        self.attrs = {"State": {"ExitCode": exit_code, "StartedAt": finished, "FinishedAt": finished}}
+        self.status, self.labels = "exited", {"hs.kind": kind, "hs.gate": "1"}
+        self.attrs = {"State": {"ExitCode": exit_code, "StartedAt": finished, "FinishedAt": finished},
+                      "Config": {"Image": backup._cfg()["image"]},
+                      "Mounts": [{"Destination": "/repo", "Source": backup._cfg()["repo"]}]}
 
     def reload(self):
         pass
@@ -53,6 +55,8 @@ class FakeContainers:
 class FakeClient:
     def __init__(self):
         self.containers = FakeContainers()
+        from types import SimpleNamespace
+        self.api = SimpleNamespace(containers=lambda all: [])
 
 
 @pytest.fixture
@@ -75,6 +79,11 @@ def env(tmp_path, monkeypatch):
     for k in ("API_TOKEN_HASH", "BACKUP_WARN_DAYS", "RESTIC_SCHEDULE"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("API_TOKEN", TOKEN)
+    monkeypatch.setenv("CORE_EXCLUSIVE_ENABLED", "0")
+    monkeypatch.setenv("CORE_RESERVE_DISK_GIB", "0")
+    monkeypatch.setenv("BACKUP_RESERVE_GIB", "0")
+    # Simulate the external mount boundary without root privileges.
+    monkeypatch.setattr(backup, "_disk_present", lambda res: bool(res["disk"] and (res["disk"] / backup.MARKER).is_file()))
     client = FakeClient()
     monkeypatch.setattr(backup, "get_client", lambda: client)
     return type("E", (), {"local": local_parent / "BACKUP", "client": client, "tmp": tmp_path, "mp": monkeypatch})
@@ -231,7 +240,7 @@ def test_la_pianificazione_non_esiste_piu(env):
 
 def test_un_solo_backup_alla_volta(env):
     plug(env)
-    env.client.containers.list = lambda filters=None: [object()]
+    env.client.api.containers = lambda all: [{"Names": ["/restic_job"], "State": "running"}]
     r = api.post("/api/backup/jobs", json={"kind": "backup"})
     assert r.status_code == 409 and "in corso" in r.json()["detail"]
 
@@ -273,3 +282,51 @@ def test_backup_parziale_non_aggiorna_ultimo_completo(env):
     status = api.get("/api/backup/status").json()
     assert status["last_complete_backup_at"].startswith("2026-11-07")
     assert status["last_partial_backup_at"].startswith("2026-11-08")
+
+
+def test_legacy_job_readable_but_not_removed(env):
+    plug(env)
+    legacy = FakeContainer()
+    legacy.labels.pop("hs.gate")
+    legacy.reload = lambda: pytest.fail("reload by ID")
+    legacy.remove = lambda **kw: pytest.fail("remove legacy")
+    env.client.containers.job = legacy
+    st = api.get("/api/backup/status").json()
+    assert st["job"]["legacy"] and st["last_complete_backup_at"] is None
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_backup_requires_eco(env):
+    plug(env)
+    from app.core import orchestrator
+    from types import SimpleNamespace
+    env.mp.setenv("CORE_EXCLUSIVE_ENABLED", "1")
+    env.mp.setattr(orchestrator, "inventory", lambda c: {"jellyfin": SimpleNamespace(status="running")})
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_backup_full_check_and_optional_sources(env):
+    plug(env)
+    env.mp.setenv("RESTIC_INCLUDE_MUSIC", "1")
+    (backup.LOCAL_DATA / "music").mkdir()
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 202
+    run = env.client.containers.runs[-1]
+    assert "/source/music" in run["cmd"] and run["network_mode"] == "none"
+    assert "/source/media/downloads" not in run["cmd"]
+    assert api.post("/api/backup/jobs", json={"kind": "check-data"}).status_code == 202
+    assert env.client.containers.runs[-1]["cmd"][-2:] == ["check", "--read-data"]
+
+
+def test_low_space_and_retention(env):
+    plug(env)
+    env.mp.setattr(backup, "capacity", lambda cfg: {"allowed": False})
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_named_paused_job_blocks(env):
+    plug(env)
+    env.client.api.containers = lambda all: [{"Names": ["/restic_job"], "State": "paused"}]
+    assert api.post("/api/backup/jobs", json={"kind": "check"}).status_code == 409

@@ -32,6 +32,21 @@ set_kv() {
 data_dir="$(get DATA_DIR)"
 [ -n "$data_dir" ] && [ -d "$data_dir" ] || die "DATA_DIR non e' valido nel .env: lancia ./src/scripts/sync-env.sh."
 INTERACTIVE=0; [ -t 0 ] && INTERACTIVE=1
+if [ "${1:-}" != --stato ]; then
+  [ -d "$data_dir/panel" ] || die "Manca la cartella panel."
+  exec 9< "$data_dir/panel"
+  flock -n 9 || die "Operazione Core/Restic in corso."
+  rows="$(docker ps -a --format '{{json .}}')" || die "Inventario Docker non disponibile."
+if ! printf '%s\n' "$rows" | python3 -c '
+import json,sys
+for line in sys.stdin:
+    if not line.strip(): continue
+    r=json.loads(line)
+    labels=set(x.split("=",1)[0] for x in r.get("Labels","").split(","))
+    if (r.get("Names") == "restic_job" or {"hs.restic","hs.gate"} & labels) and r.get("State") not in {"created","exited"}:
+        sys.exit(1)
+'; then die "Job Restic non inattivo: termina il lavoro prima di continuare."; fi
+fi
 
 restart_backend() {
   if docker compose up -d docker-gate backend; then
@@ -107,6 +122,7 @@ echo "Cartella madre:  $parent (il backend la monta in sola lettura per accorger
 # ---------------------------------------------------------------- archivio e marcatore
 repo="$disk/homeserver-restic"
 mkdir -p -- "$repo"
+[ ! -L "$repo" ] && [ ! -L "$disk/.homeserver-backup" ] || die "Link simbolici non ammessi per archivio o marcatore."
 printf 'Disco di backup di homeserver (non cancellare: senza questo file il pannello rifiuta di scrivere qui).\n' > "$disk/.homeserver-backup"
 
 local_repo="$data_dir/backups/restic"
@@ -115,11 +131,12 @@ if [ -f "$repo/config" ]; then
 elif [ -f "$local_repo/config" ]; then
   ans="${HS_COPIA_ARCHIVIO:-}"
   if [ -z "$ans" ] && [ "$INTERACTIVE" = 1 ]; then
-    printf "Esiste un archivio locale (%s). Lo copio sul disco? [S/n] " "$local_repo" >&2
+    printf "Esiste un archivio locale (%s). Lo copio sul disco? [s/N] " "$local_repo" >&2
     read -r ans || ans=n
-    case "$ans" in [nN]*) ans=0 ;; *) ans=1 ;; esac
+    case "$ans" in [sS]*) ans=1 ;; *) ans=0 ;; esac
   fi
   if [ "${ans:-0}" = 1 ]; then
+    [ -z "$(find "$repo" -mindepth 1 -maxdepth 1 -print -quit)" ] || die "Archivio di destinazione non vuoto: nessuna fusione automatica."
     echo "Copio l'archivio locale sul disco (puo' volerci un po')..."
     if command -v rsync >/dev/null; then rsync -a -- "$local_repo/" "$repo/"; else cp -a -- "$local_repo/." "$repo/"; fi
     [ -f "$repo/config" ] || die "La copia non e' riuscita: manca $repo/config."

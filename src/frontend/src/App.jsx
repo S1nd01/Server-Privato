@@ -9,9 +9,16 @@ import { HashRouter, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
+import StoragePage from "./Storage.jsx";
 import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
 import HostStatusPage from "./HostStatus.jsx";
+import TerminalPage from "./Terminal.jsx";
+import CorePage from "./Core.jsx";
+import DownloadsPage from "./Downloads.jsx";
+import MusicPage from "./Music.jsx";
+import { PhotosPage, MediaPage } from "./Libraries.jsx";
+import "./core.css";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
 import Welcome from "./Welcome.jsx";
@@ -20,9 +27,16 @@ const NAV = [
   { id: "users", label: "Utenti" },
   { id: "controls", label: "Controlli" },
   { id: "backup", label: "Backup" },
+  { id: "storage", label: "Storage" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
   { id: "host", label: "Stato del PC" },
+  { id: "core", label: "Moduli" },
+  { id: "downloads", label: "Download" },
+  { id: "music", label: "Musica" },
+  { id: "photos", label: "Foto" },
+  { id: "media", label: "Film e serie" },
+  { id: "terminal", label: "Terminale", title: "Accesso SSH amministratore" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
 
@@ -462,6 +476,13 @@ function DashboardApp() {
             />
           )}
           {page === "host" && <HostStatusPage data={hostStatus} />}
+          {page === "terminal" && <TerminalPage />}
+          {page === "core" && <CorePage />}
+          {page === "storage" && <StoragePage />}
+          {page === "downloads" && <DownloadsPage />}
+          {page === "music" && <MusicPage />}
+          {page === "photos" && <PhotosPage />}
+          {page === "media" && <MediaPage />}
           {page === "resources" && (
             <ResourcesPage stats={stats} services={services} />
           )}

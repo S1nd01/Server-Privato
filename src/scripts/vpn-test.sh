@@ -17,6 +17,15 @@ command -v docker >/dev/null || die "docker non trovato."
 kill_test=0
 case "${1:-}" in "") ;; --kill-switch) kill_test=1 ;; *) die "Uso: $0 [--kill-switch]" ;; esac
 
+# Il vecchio test distruttivo non è compatibile con le transizioni esclusive.
+if [ "$kill_test" = 1 ] && { [ "${CORE_EXCLUSIVE_ENABLED:-0}" = 1 ] ||
+    [ "${CORE_REQUIRE_DOWNLOAD_VPN:-0}" = 1 ] ||
+    grep -qxE '(CORE_EXCLUSIVE_ENABLED|CORE_REQUIRE_DOWNLOAD_VPN)=1' .env 2>/dev/null ||
+    [ "$(docker exec hs_backend printenv CORE_EXCLUSIVE_ENABLED 2>/dev/null)" = 1 ] ||
+    [ "$(docker exec hs_backend printenv CORE_REQUIRE_DOWNLOAD_VPN 2>/dev/null)" = 1 ]; }; then
+  die "Core esclusivo o VPN obbligatoria: test kill switch legacy disabilitato. Non arrestare Gluetun con torrent attivi."
+fi
+
 myip() { curl -fsS -m 10 https://api.ipify.org 2>/dev/null || curl -fsS -m 10 https://ifconfig.me 2>/dev/null; }
 inside_ip() { docker exec qbittorrent sh -c 'curl -fsS -m 10 https://api.ipify.org 2>/dev/null || wget -qO- -T 10 https://api.ipify.org 2>/dev/null'; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
@@ -28,6 +37,8 @@ health="$(docker inspect -f '{{.State.Health.Status}}' gluetun 2>/dev/null)"
 [ "$health" = healthy ] && ok "gluetun e' healthy (tunnel attivo)" || ko "gluetun non e' healthy (stato: ${health:-sconosciuto}): guarda  docker logs gluetun"
 [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' qbittorrent)" = "container:$(docker inspect -f '{{.Id}}' gluetun)" ] \
   && ok "qBittorrent usa la rete di gluetun" || ko "qBittorrent NON usa la rete di gluetun (riavvialo: docker compose up -d --force-recreate qbittorrent)"
+
+[ "$fail" = 0 ] || die "Topologia o salute VPN non confermata: nessuna richiesta IP eseguita."
 
 echo "Indirizzo pubblico"
 host_ip="$(myip)"; vpn_ip="$(inside_ip)"

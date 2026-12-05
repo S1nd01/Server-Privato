@@ -242,6 +242,8 @@ def _host() -> dict:
 DATA_ROOT = "/data/datadir"
 # Le crea src/scripts/sync-env.sh col tuo utente: tienile uguali a SUBDIRS di quello script.
 EXPECTED_DIRS = [
+    "music",
+    "navidrome/data",
     "jellyfin/config",
     "jellyfin/cache",
     "media",
@@ -254,6 +256,8 @@ EXPECTED_DIRS = [
     "sonarr/config",
     "prowlarr/config",
     "qbittorrent/config",
+    "jdownloader/config",
+    "media/downloads/jdownloader",
     "bazarr/config",
     "unmanic/config",
     "unmanic/cache",
@@ -280,6 +284,8 @@ EXPECTED_DIRS = [
     "backups/restic",
     "backups/vaultwarden",
     "scambio",
+    "scambio/Videogiochi",
+    "scambio/Installer",
     "copyparty/cfg",
     "copyparty/hist",
     "syncthing",
@@ -308,7 +314,7 @@ def _setup() -> dict | None:
     # (l'ha creata Docker) non riescono a scriverci. media/Discoveries e' dove scrive JellyBridge.
     # Si controllano anche le sottocartelle: spesso e' la cartella di primo livello a essere dell'utente
     # e quella interna (config, log) di root, per un avvio precedente senza "user:".
-    for d in ("jellyfin", "jellyfin/config", "jellyfin/config/log", "jellyfin/cache",
+    for d in ("navidrome/data", "jellyfin", "jellyfin/config", "jellyfin/config/log", "jellyfin/cache",
               "seerr", "seerr/config", "seerr/config/logs",
               "radarr", "radarr/config", "sonarr", "sonarr/config", "prowlarr", "prowlarr/config", "bazarr/config",
               "qbittorrent", "qbittorrent/config", "unmanic", "unmanic/config", "unmanic/cache",

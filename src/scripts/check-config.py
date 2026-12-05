@@ -211,7 +211,7 @@ for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
+                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
                      ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
@@ -231,6 +231,70 @@ for i, (a, sa) in enumerate(items):
     check(not sa.overlaps(ipaddress.ip_network("192.168.0.0/16")), f"la subnet di {a} ({sa}) cade in 192.168.0.0/16")
     for b, sb in items[i + 1:]:
         check(not sa.overlaps(sb), f"subnet sovrapposte: {a} {sa} e {b} {sb}")
+
+jd = svc.get("jdownloader", {})
+check(nets_of("jdownloader") == {"jd"} and not jd.get("ports"), "JDownloader: rete dedicata e nessuna porta host")
+check(jd.get("restart") == "no" and jd.get("read_only") is True
+      and not jd.get("privileged") and jd.get("mem_limit") and jd.get("cpus"), "JDownloader: limiti e ciclo di vita Core")
+jenv = jd.get("environment") or {}
+check(all(str(jenv.get(k)) == v for k, v in {"WEB_AUTHENTICATION":"1", "SECURE_CONNECTION":"1", "VNC_LOCALHOST_ONLY":"1", "WEB_TERMINAL":"0", "WEB_FILE_MANAGER":"0"}.items()), "JDownloader: GUI autenticata TLS, niente VNC remoto o shell")
+jmounts = {v["target"]: v for v in jd.get("volumes") or []}
+check(set(jmounts) == {"/config", "/output"} and
+      jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
+      jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
+      all(no_host_path(v) for v in jmounts.values()), "JDownloader: solo due mount dedicati")
+check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy") == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
+# Il bridge è l'unico intermediario applicativo: nessuna nuova rete del backend.
+bridge = svc.get("download-bridge", {})
+check(nets_of("download-bridge") == {"arr"}, "Download bridge: solo rete arr")
+check(not bridge.get("ports") and bridge.get("read_only") is True
+      and "ALL" in (bridge.get("cap_drop") or []), "Download bridge: niente porte, rootfs sola lettura, cap_drop ALL")
+bmounts = bridge.get("volumes") or []
+check(len(bmounts) == 2 and any(v.get("source") == "download_bridge_socket"
+      and v.get("target") == "/run/download-bridge" and not v.get("read_only") for v in bmounts),
+      "Download bridge: solo codice e socket applicativo")
+backend_mounts = svc["backend"].get("volumes") or []
+check(any(v.get("source") == "download_bridge_socket" and v.get("target") == "/run/download-bridge"
+      and v.get("read_only") is True for v in backend_mounts), "Backend: socket applicativo in mount sola lettura")
+check(all(n in {"backend", "download-bridge"} or not any(v.get("source") == "download_bridge_socket"
+      for v in spec.get("volumes") or []) for n, spec in svc.items()), "Socket applicativo condiviso solo da backend e bridge")
+music = svc.get("navidrome", {})
+mb = svc.get("music-bridge", {})
+check(nets_of("navidrome") == {"music"} and nets_of("music-bridge") == {"music"}, "Musica: rete dedicata")
+check({n for n in svc if "music" in nets_of(n)} == {"navidrome", "music-bridge", "tailscale"}, "Musica: membri della rete")
+for n, m in (("navidrome", music), ("music-bridge", mb)):
+    check(m.get("restart") == "no" and m.get("read_only") is True
+          and "ALL" in (m.get("cap_drop") or []), f"{n}: arresto persistente e privilegi minimi")
+mv = {v.get("target"): v for v in music.get("volumes") or []}
+check(set(mv) == {"/data", "/music"} and mv.get("/music", {}).get("read_only") is True
+      and mv.get("/data", {}).get("source") == MARK + "/navidrome/data"
+      and mv.get("/music", {}).get("source") == MARK + "/music", "Navidrome: libreria in sola lettura")
+check(not mb.get("ports") and len(mb.get("volumes") or []) == 2, "Music bridge: nessuna porta, soltanto codice e socket")
+for n, spec in svc.items():
+    mounts = [v for v in spec.get("volumes") or [] if v.get("source") == "music_bridge_socket"]
+    if n in {"backend", "music-bridge"}:
+        check(len(mounts) == 1 and mounts[0].get("target") == "/run/music-bridge"
+              and bool(mounts[0].get("read_only")) == (n == "backend"), "Music bridge: mount dedicato")
+    else:
+        check(not mounts, f"{n}: non deve accedere al socket musica")
+
+# Bridge lettura librerie: nessuna nuova connessione TCP del backend.
+for mode, network in (("photos", "photos"), ("media", "media")):
+    name = mode + "-bridge"
+    relay = svc.get(name, {})
+    volume = mode + "_bridge_socket"
+    check(nets_of(name) == {network}, f"{name}: rete esclusiva")
+    check(not relay.get("ports") and relay.get("read_only") is True
+          and "ALL" in (relay.get("cap_drop") or []) and relay.get("restart") == "no",
+          f"{name}: niente porte, sola lettura, cap_drop ALL, restart=no")
+    check(len(relay.get("volumes") or []) == 2, f"{name}: solo codice e socket")
+    for n, spec in svc.items():
+        mounts = [v for v in spec.get("volumes") or [] if v.get("source") == volume]
+        if n in {"backend", name}:
+            check(len(mounts) == 1 and mounts[0].get("target") == "/run/" + name
+                  and bool(mounts[0].get("read_only")) == (n == "backend"), f"{name}: mount dedicato")
+        else:
+            check(not mounts, f"{n}: non deve accedere a {volume}")
 
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
@@ -485,6 +549,8 @@ if cfg_vpn:
         check(gl.get("secrets") and "wireguard_private_key" in str(gl["secrets"]) and cfg_vpn.get("secrets", {}).get("wireguard_private_key"), "la chiave WireGuard deve arrivare come segreto (file), non come variabile")
         genv = gl.get("environment") or {}
         check(not any("PRIVATE_KEY" in k and not k.endswith("_SECRETFILE") for k in genv), "gluetun: la chiave privata non deve stare nelle variabili d'ambiente (si vedrebbe con docker inspect)")
+        check(genv.get("FIREWALL") == "on", "gluetun: firewall esplicitamente abilitato")
+        check(gl.get("restart") == "no" and qb.get("restart") == "no", "VPN: restart=no per rispettare il Core")
         check(genv.get("VPN_TYPE") == "wireguard" and genv.get("VPN_SERVICE_PROVIDER") == "custom", "gluetun: VPN_TYPE=wireguard e VPN_SERVICE_PROVIDER=custom (valgono per qualsiasi provider)")
         check("autoheal=true" not in (gl.get("labels") or {}).values() and "autoheal" not in (gl.get("labels") or {}),
               "gluetun non deve avere l'etichetta autoheal: un riavvio esterno lascerebbe qBittorrent senza rete")
@@ -504,6 +570,23 @@ if cfg_vpn:
             check((c.get("container_name") or n) in LAN_OK or p.get("host_ip") == "127.0.0.1", f"con la VPN: {n} pubblica la porta {p.get('published')} fuori da 127.0.0.1")
     vsock = sorted(n for n, c in vs.items() if any(v.get("source") == "/var/run/docker.sock" for v in (c.get("volumes") or [])))
     check(vsock == expected_sock, f"con la VPN i container col socket Docker cambiano: {vsock}")
+
+# Il provisioning usa il Compose risolto, incluso l'overlay VPN.
+begin("core")
+import importlib.util
+core_spec = importlib.util.spec_from_file_location("core_admin", ROOT / "src/scripts/core-admin.py")
+core_admin = importlib.util.module_from_spec(core_spec)
+core_spec.loader.exec_module(core_admin)
+for model in (cfg, cfg_vpn):
+    if model is not None:
+        try:
+            core_admin.essential_services(model)
+            for module_id in core_admin.MODULES:
+                core_admin.module_services(model, module_id)
+        except (RuntimeError, KeyError) as exc:
+            check(False, f"Core: {exc}")
+        else:
+            check(True, "Core: chiusura delle dipendenze")
 
 print("Controllo di coerenza:")
 for name, n in counts.items():

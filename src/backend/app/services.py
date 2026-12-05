@@ -22,6 +22,7 @@ SERVICES = {
             "immich_server",
             "immich_redis",
             "immich_postgres",
+            "photos-bridge",
         ],
         "scheme": "http",
         "url_port": 2283,
@@ -35,10 +36,18 @@ SERVICES = {
         "scheme": "http",
         "url_port": None,
     },
+    "music": {
+        "name": "Navidrome",
+        "description": "Libreria musicale personale, album, playlist e streaming",
+        "containers": ["navidrome", "music-bridge"],
+        "scheme": "http",
+        "url_port": 4533,
+        "compose_profile": "music",
+    },
     "jellyfin": {
         "name": "Jellyfin",
         "description": "Film, serie e musica in streaming",
-        "containers": ["jellyfin"],
+        "containers": ["jellyfin", "media-bridge"],
         "scheme": "http",
         "url_port": 8096,
     },
@@ -81,10 +90,19 @@ SERVICES = {
         "description": "Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, FlareSolverr e Recyclarr: scaricano ciò che chiedi in Seerr. Con la VPN attiva, anche gluetun",
         # gluetun (VPN di qBittorrent, compose.vpn.yml, docs/vpn.md) PRIMA di qBittorrent: ne condivide la rete, quindi deve partire per primo.
         # Se la VPN non e' attiva il container non esiste e il pannello lo ignora (optional).
-        "containers": ["gluetun", "qbittorrent", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
+        "containers": ["gluetun", "qbittorrent", "download-bridge", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
         "optional": ["gluetun"],
         "scheme": "http",
         "url_port": None,  # piu' interfacce, nessun link unico: porte in docs/seerr.md e docs/bazarr.md
+    },
+    "jdownloader": {
+        "name": "JDownloader 2",
+        "description": "Download HTTP/HTTPS autorizzati, GUI privata via Tailscale",
+        "containers": ["jdownloader"],
+        "scheme": "https",
+        "url_port": 5800,
+        "ts_only": True,
+        "compose_profile": "jdownloader",
     },
     # Scambio di file tra i dispositivi di casa (docs/scambio-file.md): condivide solo la cartella data/scambio
     "scambio": {
