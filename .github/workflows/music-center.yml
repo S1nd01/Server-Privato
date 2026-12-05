@@ -1,0 +1,19 @@
+name: Music Center isolato
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  music:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build backend di prova
+        run: docker build -t hs-music-backend-ci -f src/backend/Dockerfile src/backend
+      - name: Collaudo Navidrome reale e persistenza
+        run: bash src/scripts/test-music-ci.sh

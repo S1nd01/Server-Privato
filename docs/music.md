@@ -51,3 +51,5 @@ La coda dei download e la riproduzione possono essere interrotte da una
 commutazione manuale: prima terminarle; niente idle timeout automatico.
 Restic salva navidrome/data eccetto cache, non i brani. Per coerenza fermare
 Musica prima del backup.
+
+La CI dedicata avvia Navidrome senza accesso Internet con un tono FLAC sintetico e credenziali effimere; il backend di prova non ha una rete TCP. Verifica lettura album via socket e persistenza dopo riavvio. L'opzione di sviluppo per l'admin iniziale è utilizzata esclusivamente nel test, non nel Compose reale.

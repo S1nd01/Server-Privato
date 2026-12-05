@@ -234,3 +234,13 @@ def test_retired_legacy_api_rejected(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             main._get_or_404(sid)
         assert exc.value.status_code == 404
+
+
+def test_music_exclusive_transition(docker):
+    client, containers, calls = docker
+    for name in MODULES["download"].containers:
+        containers[name].status = "running"
+    result = core.execute(client, "music")
+    assert calls == ([("stop", n) for n in reversed(MODULES["download"].containers)]
+                     + [("start", "navidrome"), ("start", "music-bridge")])
+    assert [m["id"] for m in result if m["active"]] == ["music"]
