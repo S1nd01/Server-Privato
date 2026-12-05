@@ -101,3 +101,4 @@ spenti, ma una ricreazione Compose fuori dal Core può ripristinare la vecchia
 policy: ripetere boot-policy dopo le manutenzioni. start.sh rifiuta l'avvio
 generale con CORE_EXCLUSIVE_ENABLED=1; Docker CLI e Portainer restano esterni
 alla protezione. Non è ancora una policy di provisioning da browser.
+La CI include un test Docker reale con container sintetici, senza i dati del server: verifica creazione selettiva, mancato avvio, idempotenza, rifiuto di un modulo attivo e restart=no.
