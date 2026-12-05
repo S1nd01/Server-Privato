@@ -57,6 +57,7 @@ export default function DownloadsPage() {
         <p>Politica VPN: {vpn.required ? "obbligatoria" : "opzionale"} · Gluetun: {vpn.gluetun} · Salute: {vpn.health || "—"}</p>
         <p>Rete condivisa: {vpn.attached ? "sì" : "no"} · Firewall configurato: {vpn.firewall_configured ? "sì" : "non confermato"}</p>
       </>}
+      <p>VPN del browser e Tailscale non proteggono automaticamente il traffico Internet di qBittorrent. Serve un endpoint WireGuard esterno autorizzato; nessun servizio a pagamento viene attivato.</p>
       <p>Lo stato non certifica l'IP pubblico né l'assenza di perdite. Configurazione e test dal terminale; Tailscale indipendente.</p>
     </article>
     {pollError && <p role="alert">{pollError}</p>}

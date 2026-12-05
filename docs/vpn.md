@@ -105,3 +105,19 @@ Con una sola istanza di qBittorrent, tutto passa dalla VPN o niente. Se serve se
 **Non l'ho provata con un tunnel reale** (qui non ho una VPN né i container). La struttura del compose è validata con `docker compose config` e i controlli di coerenza; il comportamento di gluetun (porte, firewall, healthcheck, nomi delle variabili) segue la sua documentazione, ma verifica al primo avvio con `vpn-test.sh`.
 Punti da guardare: `docker logs gluetun` (tunnel su), il test dell'IP e il kill switch, e che Radarr e Sonarr raggiungano ancora qBittorrent (il test lo controlla).
 Se l'endpoint del provider è un nome, lo script lo converte in un indirizzo IP una sola volta: se il provider lo cambia, rilancia `vpn-setup.sh` con il file nuovo.
+
+
+## Servizi gratuiti e VPN nel browser
+
+La VPN gratuita di un browser (come Opera GX) protegge soltanto il traffico
+del browser: non è un tunnel Docker utilizzabile da qBittorrent. Tailscale
+protegge l'accesso privato tra i dispositivi autorizzati, non sostituisce
+un'uscita VPN Internet esterna. Non usare credenziali estratte da browser,
+proxy pubblici o relay non verificati come fallback. Nessun provider
+esterno viene installato o attivato automaticamente: il software del Core
+è gratuito, ma l'uscita richiede un endpoint WireGuard autorizzato e un
+collaudo reale. Per mantenere la situazione attuale non modificare il .env;
+se richiedi obbligatoriamente protezione, seleziona Eco, imposta
+CORE_REQUIRE_DOWNLOAD_VPN=1 e ricrea il backend, senza avviare Download
+finché non è stata predisposta una configurazione valida. Non cambia
+Tailscale. Utilizza il modulo solo per contenuti autorizzati.

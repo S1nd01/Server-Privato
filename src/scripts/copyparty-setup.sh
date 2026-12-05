@@ -4,6 +4,7 @@
 #   ./src/scripts/copyparty-setup.sh                 crea la configurazione se manca e mostra la password UNA volta
 #   ./src/scripts/copyparty-setup.sh --reimposta     sceglie una password nuova (stesso nome utente)
 #   ./src/scripts/copyparty-setup.sh --stato         dice se la configurazione c'e' e per chi
+#   ./src/scripts/copyparty-setup.sh --libreria      prepara solo le cartelle Videogiochi e Installer
 #   ./src/scripts/copyparty-setup.sh --utente NOME   nome dell'account (di serie: il tuo utente di sistema)
 #
 # Va lanciato PRIMA di avviare Copyparty: senza data/copyparty/cfg/copyparty.conf il container non parte (e' voluto: la
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --reimposta) mode=reset ;;
     --stato) mode=status ;;
+    --libreria) mode=library ;;
     --utente) shift; user="${1:-}" ;;
     *) die "Opzione sconosciuta: $1 (vedi l'intestazione dello script)" ;;
   esac
@@ -37,7 +39,24 @@ done
 
 cfg_dir="$data_dir/copyparty/cfg"
 cfg="$cfg_dir/copyparty.conf"
-mkdir -p "$cfg_dir" "$data_dir/copyparty/hist" "$data_dir/scambio"
+prepare_library() {
+  local path
+  # The existing /w bind already contains these subdirectories.
+  # No extra volume, password change, recursive chmod or container start.
+  [ -d "$data_dir" ] && [ ! -L "$data_dir" ] || die "DATA_DIR non valido."
+  for path in "$data_dir/scambio" "$data_dir/scambio/Videogiochi" "$data_dir/scambio/Installer"; do
+    [ ! -L "$path" ] || die "Link simbolico non ammesso: $path"
+    mkdir -p -- "$path" || die "Impossibile creare $path"
+    [ -d "$path" ] && [ -O "$path" ] && [ -w "$path" ] && [ -x "$path" ] || die "Permessi da verificare: $path"
+  done
+}
+if [ "$mode" = library ]; then
+  prepare_library
+  echo "Librerie pronte in data/scambio: Videogiochi e Installer."
+  echo "Nessun servizio avviato, nessuna credenziale modificata."
+  if [ ! -f "$cfg" ]; then echo "Configura anche l'account con $0 (senza opzioni)."; fi
+  exit 0
+fi
 
 current_user() { sed -n '/^\[accounts\]/,/^\[/{s/^[[:space:]]*\([A-Za-z][A-Za-z0-9_-]*\):[[:space:]].*/\1/p}' "$cfg" | head -n1; }
 
@@ -52,6 +71,8 @@ if [ "$mode" = status ]; then
   exit 0
 fi
 
+prepare_library
+mkdir -p "$cfg_dir" "$data_dir/copyparty/hist"
 if [ "$mode" = create ] && [ -f "$cfg" ]; then
   echo "La configurazione esiste gia' ($cfg, account: $(current_user)). Per cambiare la password: $0 --reimposta"
   exit 0

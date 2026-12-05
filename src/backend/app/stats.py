@@ -282,6 +282,8 @@ EXPECTED_DIRS = [
     "backups/restic",
     "backups/vaultwarden",
     "scambio",
+    "scambio/Videogiochi",
+    "scambio/Installer",
     "copyparty/cfg",
     "copyparty/hist",
     "syncthing",

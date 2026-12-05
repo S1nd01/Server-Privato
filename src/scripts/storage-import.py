@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import os
+import pwd
 from pathlib import Path
 import stat
 import sys
@@ -14,7 +15,12 @@ import uuid
 SPEC = importlib.util.spec_from_file_location("core_admin", Path(__file__).with_name("core-admin.py"))
 admin = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(admin)
-TARGETS = {"films": ("media/Film", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
+PACKAGE_EXTENSIONS = {".exe", ".msi", ".msix", ".msixbundle", ".zip", ".7z", ".rar",
+                      ".iso", ".img", ".bin", ".cue", ".deb", ".rpm", ".appimage",
+                      ".dmg", ".pkg", ".tar", ".gz", ".xz", ".bz2"}
+TARGETS = {"games": ("scambio/Videogiochi", PACKAGE_EXTENSIONS),
+           "installers": ("scambio/Installer", PACKAGE_EXTENSIONS),
+           "films": ("media/Film", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
            "series": ("media/Serie TV", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
            "music": ("music", {".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".alac"})}
 SOURCE = "media/downloads/hs-personal"
@@ -105,19 +111,47 @@ def copy_file(data_dir, destination, relative, reserve, apply=False):
                 os.close(fd)
 
 
+def copy_identity(cfg):
+    """The privileged process can acquire the panel lock, but file IO must
+    run as the configured, non-root Copyparty owner. Never copy as root.
+    """
+    uid, gid = (int(value) for value in str(cfg["services"]["copyparty"]["user"]).split(":"))
+    if uid <= 0 or gid <= 0:
+        raise RuntimeError("PUID/PGID non validi: serve un utente non root.")
+    if os.getuid() == 0:
+        if (os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")) != (str(uid), str(gid)):
+            raise RuntimeError("Esegui tramite sudo dal tuo utente PUID:PGID, non da una shell root.")
+        return uid, gid, pwd.getpwuid(uid).pw_name
+    if (os.getuid(), os.getgid()) != (uid, gid):
+        raise RuntimeError("Esegui come utente PUID:PGID configurato.")
+    return None
+
+
+def drop_copy_privileges(identity):
+    if identity is not None:
+        uid, gid, name = identity
+        os.initgroups(name, gid)
+        os.setgid(gid)
+        os.setuid(uid)
+        if os.getuid() != uid or os.geteuid() != uid or os.getgid() != gid:
+            raise RuntimeError("Impossibile abbandonare i privilegi root.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", choices=sorted(TARGETS))
     parser.add_argument("relative", help="Percorso relativo a media/downloads/hs-personal")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--confirm-completed", action="store_true", help="conferma che il torrent è completo e fermo")
+    parser.add_argument("--authorized", action="store_true", help="conferma il diritto di copiare e trasferire il pacchetto")
     args = parser.parse_args()
     if args.apply and not args.confirm_completed:
         parser.error("--apply richiede --confirm-completed: verifica il torrent nel Download Center prima di Eco")
+    if args.apply and args.destination in {"games", "installers"} and not args.authorized:
+        parser.error("Per importare pacchetti serve --authorized: copia solo software che hai diritto di trasferire.")
     try:
-        if os.getuid() == 0:
-            raise RuntimeError("Esegui come utente Docker, non root.")
         cfg = admin.config()
+        identity = copy_identity(cfg)
         env = cfg["services"]["backend"]["environment"]
         if str(env.get("CORE_EXCLUSIVE_ENABLED")) != "1":
             raise RuntimeError("Serve Core esclusivo: seleziona Eco.")
@@ -125,10 +159,14 @@ def main():
         reserve = int(env.get("CORE_RESERVE_DISK_GIB", "20"))
         if not 1 <= reserve <= 1024:
             raise ValueError("Riserva disco non valida.")
-        fd = admin.local_archive_lock(cfg)
+        try:
+            fd = admin.local_archive_lock(cfg)
+        except PermissionError as exc:
+            raise RuntimeError("Lock panel protetto: rilancia lo stesso comando con sudo; la copia avviene come PUID:PGID.") from exc
         try:
             admin.require_local_backup_idle()
             admin.require_inactive(admin.inspect_known(cfg, admin.MANAGED_NAMES | set(admin.RETIRED_NAMES)))
+            drop_copy_privileges(identity)
             result = copy_file(data_dir, args.destination, args.relative, reserve * 1024**3, args.apply)
             print("Importazione verificata:" if args.apply else "Anteprima (nessuna modifica):", result)
             print("L'originale resta nei download.")

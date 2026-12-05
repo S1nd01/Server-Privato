@@ -151,7 +151,7 @@ if grep -q '^RESTIC_SCHEDULE=' .env; then
 fi
 
 # ---------------------------------------------------------------- cartelle
-SUBDIRS=(music navidrome/data jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync convertx rclone gluetun plex/config romm/db romm/resources romm/redis romm/library romm/library/roms romm/assets romm/config)   # tienile uguali a src/backend/app/stats.py
+SUBDIRS=(music navidrome/data jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio scambio/Videogiochi scambio/Installer copyparty/cfg copyparty/hist syncthing sync convertx rclone gluetun plex/config romm/db romm/resources romm/redis romm/library romm/library/roms romm/assets romm/config)   # tienile uguali a src/backend/app/stats.py
 
 make_dirs() {
   local d

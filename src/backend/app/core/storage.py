@@ -28,6 +28,8 @@ ROOTS = {
     "music": ("Musica", "music"),
     "photos": ("Foto Immich", "immich/upload"),
     "files": ("Scambio", "scambio"),
+    "games": ("Videogiochi", "scambio/Videogiochi"),
+    "installers": ("Installer", "scambio/Installer"),
     "sync": ("Sincronizzazione", "sync"),
     "restore": ("Ripristini", "restore"),
 }
@@ -107,7 +109,7 @@ def status():
 @router.get("/entries/{root}")
 def entries(root: str, limit: int = Query(50, ge=1, le=100)):
     # No generic DATA root browsing (credentials, internal config).
-    if root not in {"downloads", "films", "series", "music", "files"}:
+    if root not in {"downloads", "films", "series", "music", "files", "games", "installers"}:
         raise HTTPException(404, "Libreria non disponibile")
     path = DATA / ROOTS[root][1]
     if not safe_dir(path):
@@ -149,7 +151,7 @@ def record_import_receipt(value):
     digest = value.get("sha256")
     size = value.get("bytes")
     name = value.get("name")
-    if (destination not in {"films", "series", "music"}
+    if (destination not in {"films", "series", "music", "games", "installers"}
             or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
             or type(size) is not int or size <= 0
             or not isinstance(name, str) or name in {"", ".", ".."} or "/" in name or "\x00" in name):

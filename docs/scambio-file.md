@@ -3,7 +3,7 @@
 Una pagina web per passare file tra i tuoi dispositivi: carichi dal telefono, scarichi dal PC. Funziona anche come disco di rete via WebDAV.
 Condivide **una sola cartella**, `data/scambio` sul server (dentro il container è `/w`): non vede `/media`, le foto né altro.
 
-È una cartella **di passaggio**, non un archivio: non entra nel backup. Quello che deve restare va spostato altrove.
+Per default è una cartella **di passaggio**, esclusa dal backup. Storage Manager offre due sottocartelle, Videogiochi e Installer, per software autorizzato; non serve un mount separato. Per includerle nel backup abilita RESTIC_INCLUDE_FILES=1 solo dopo aver verificato la capacità.
 
 ## Primo avvio
 
@@ -41,3 +41,12 @@ Non l'ho potuto avviare con l'immagine reale (qui non si scarica da Docker Hub).
 - **`read_only: true`**: se `docker logs copyparty` lamenta una scrittura fuori da `/hist`, `/w` o `/tmp`, togli quella riga dal compose e dimmelo.
 - **Indirizzo dei client**: dietro Tailscale Serve nei log compaiono tutti con l'indirizzo del container Tailscale (`rproxy` non è impostato). Non cambia la sicurezza, solo cosa vedi nei log.
 - **L'immagine `copyparty/ac`** è una delle varianti ufficiali (con audio e copertine). Se vuoi la più piccola, cambia `COPYPARTY_IMAGE` nel `.env` con quella senza componenti extra, e fissa una versione (`./src/scripts/pin-images.sh`).
+
+
+## Libreria software
+
+Esegui `./src/scripts/copyparty-setup.sh --libreria` per creare le
+sottocartelle senza cambiare l'account o riavviare servizi. In Core esclusivo,
+predisponi files da fermo con `python3 src/scripts/core-admin.py prepare files --apply`,
+poi attiva Scambio file dal pannello. Non usare il vecchio avvio Compose
+diretto in modalità esclusiva. Consulta [Storage Manager](storage.md).

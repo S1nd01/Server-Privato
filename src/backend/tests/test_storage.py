@@ -13,7 +13,7 @@ spec.loader.exec_module(imp)
 
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
-    for rel in ("media/downloads/hs-personal", "media/Film", "media/Serie TV", "music"):
+    for rel in ("media/downloads/hs-personal", "media/Film", "media/Serie TV", "music", "scambio/Videogiochi", "scambio/Installer"):
         (tmp_path / rel).mkdir(parents=True)
     monkeypatch.setattr(storage, "DATA", tmp_path)
     return tmp_path
@@ -75,3 +75,44 @@ def test_import_audit_is_idempotent_and_opaque(tmp_path, monkeypatch):
     b = storage.record_import_receipt(value)
     assert a["event_id"] == b["event_id"] and a["topic"] == "storage.import.completed"
     assert "private name" not in str(a)
+
+
+@pytest.mark.parametrize("target, folder, name", [
+    ("games", "Videogiochi", "open-game.zip"),
+    ("installers", "Installer", "open-app.msi"),
+])
+def test_software_library_copy(tree, target, folder, name):
+    source = tree / imp.SOURCE / name
+    source.write_bytes(b"synthetic authorized software fixture")
+    result = imp.copy_file(tree, target, name, 0, True)
+    output = tree / "scambio" / folder / name
+    assert output.read_bytes() == source.read_bytes()
+    assert result["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert storage.entries(target, 50)["entries"][0]["name"] == name
+    with pytest.raises(FileExistsError):
+        imp.copy_file(tree, target, name, 0, True)
+
+
+def test_software_dest_symlink_refused(tree):
+    target = tree / "scambio/Installer"
+    target.rmdir()
+    target.symlink_to(tree / "music", target_is_directory=True)
+    (tree / imp.SOURCE / "app.zip").write_bytes(b"sample")
+    with pytest.raises(OSError):
+        imp.copy_file(tree, "installers", "app.zip", 0, True)
+    with pytest.raises(HTTPException):
+        storage.entries("installers", 50)
+
+
+def test_copy_identity_sudo_requires_matching_nonroot(monkeypatch):
+    cfg = {"services": {"copyparty": {"user": "1234:1234"}}}
+    monkeypatch.setattr(imp.os, "getuid", lambda: 0)
+    monkeypatch.setenv("SUDO_UID", "999")
+    monkeypatch.setenv("SUDO_GID", "999")
+    with pytest.raises(RuntimeError):
+        imp.copy_identity(cfg)
+    from types import SimpleNamespace
+    monkeypatch.setenv("SUDO_UID", "1234")
+    monkeypatch.setenv("SUDO_GID", "1234")
+    monkeypatch.setattr(imp.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="example"))
+    assert imp.copy_identity(cfg) == (1234, 1234, "example")
