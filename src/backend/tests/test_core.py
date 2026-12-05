@@ -35,8 +35,14 @@ class Container:
 @pytest.fixture
 def docker(monkeypatch, tmp_path):
     monkeypatch.setenv("CORE_RESOURCE_GUARD", "0")
+    monkeypatch.setenv("CORE_REQUIRE_DOWNLOAD_VPN", "0")
     calls = []
     containers = {n: Container(n, "exited", calls) for n in MANAGED_NAMES}
+    containers["qbittorrent"].attrs["HostConfig"] = {"NetworkMode": "container:" + containers["gluetun"].id}
+    containers["gluetun"].attrs.update({
+        "State": {"Health": {"Status": "healthy"}},
+        "Config": {"Env": ["FIREWALL=on", "VPN_TYPE=wireguard", "FIREWALL_OUTBOUND_SUBNETS=10.89.14.0/27"]},
+    })
     def get(name):
         if name not in containers:
             raise NotFound(name)
@@ -80,6 +86,7 @@ def test_missing_target_does_not_stop_existing(docker):
 def test_optional_vpn_not_required(docker):
     client, containers, calls = docker
     del containers["gluetun"]
+    containers["qbittorrent"].attrs["HostConfig"]["NetworkMode"] = "homeserver_arr"
     core.execute(client, "download")
     assert ("start", "gluetun") not in calls
     assert containers["qbittorrent"].status == "running"
@@ -297,3 +304,69 @@ def test_backup_inventory_error_blocks(docker):
     with pytest.raises(HTTPException) as exc:
         core.execute(client, "eco")
     assert exc.value.status_code == 503 and not calls
+
+
+def test_vpn_required_rejects_direct_before_stopping_photos(docker, monkeypatch):
+    client, containers, calls = docker
+    monkeypatch.setenv("CORE_REQUIRE_DOWNLOAD_VPN", "1")
+    del containers["gluetun"]
+    containers["qbittorrent"].attrs["HostConfig"]["NetworkMode"] = "homeserver_arr"
+    containers["immich_server"].status = "running"
+    with pytest.raises(HTTPException):
+        core.execute(client, "download")
+    assert not calls
+
+
+def test_vpn_mismatch_rejected_even_when_optional(docker):
+    client, containers, calls = docker
+    containers["qbittorrent"].attrs["HostConfig"]["NetworkMode"] = "container:old-id"
+    with pytest.raises(HTTPException):
+        core.execute(client, "download")
+    assert not calls
+
+
+def test_vpn_missing_health_never_starts_qbittorrent(docker):
+    client, containers, calls = docker
+    containers["gluetun"].attrs["State"] = {}
+    with pytest.raises(HTTPException):
+        core.execute(client, "download")
+    assert calls == [("start", "gluetun")]
+
+
+def test_vpn_firewall_disabled_blocks_preflight(docker):
+    client, containers, calls = docker
+    containers["gluetun"].attrs["Config"]["Env"][0] = "FIREWALL=off"
+    with pytest.raises(HTTPException):
+        core.execute(client, "download")
+    assert not calls
+
+
+def test_vpn_healthy_required_starts_in_order(docker, monkeypatch):
+    from app.core import vpn
+    client, containers, calls = docker
+    monkeypatch.setenv("CORE_REQUIRE_DOWNLOAD_VPN", "1")
+    core.execute(client, "download")
+    assert calls[:2] == [("start", "gluetun"), ("start", "qbittorrent")]
+    assert vpn.evaluate(containers)["traffic_allowed"]
+    containers["gluetun"].attrs["State"]["Health"]["Status"] = "unhealthy"
+    assert not vpn.evaluate(containers)["traffic_allowed"]
+    with pytest.raises(HTTPException):
+        vpn.require_ready(containers, traffic=True)
+
+
+def test_vpn_status_admin_and_no_secrets(docker, monkeypatch):
+    from app import accounts, main
+    from fastapi.testclient import TestClient
+    client, containers, _ = docker
+    containers["gluetun"].attrs["Config"]["Env"].append("WIREGUARD_PRIVATE_KEY=synthetic-secret")
+    monkeypatch.setattr(core, "get_client", lambda: client)
+    monkeypatch.setattr(accounts, "admin_exists", lambda: True)
+    monkeypatch.setattr(accounts, "current", lambda token: None)
+    api = TestClient(main.app)
+    assert api.get("/api/vpn").status_code == 401
+    monkeypatch.setattr(accounts, "current", lambda token: {"id": 2, "username": "standard", "role": "standard"})
+    assert api.get("/api/vpn").status_code == 403
+    monkeypatch.setattr(accounts, "current", lambda token: {"id": 1, "username": "admin", "role": "admin"})
+    response = api.get("/api/vpn")
+    assert response.status_code == 200 and response.json()["state"] == "stopped"
+    assert "synthetic-secret" not in response.text

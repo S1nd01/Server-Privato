@@ -169,3 +169,20 @@ def test_session_cookie_versions(monkeypatch, status, name):
     monkeypatch.setattr(d, "credentials", lambda: ({"username":"admin","password":"test-value"}, (1,1)))
     monkeypatch.setattr(d, "exchange", lambda *a, **k: (status, b"", name+"=synthetic_session; Path=/; HttpOnly"))
     assert d.login() == name+"=synthetic_session"
+
+
+def test_vpn_policy_blocks_network_actions_but_not_stop(monkeypatch):
+    from app.core import vpn
+    monkeypatch.setenv("CORE_REQUIRE_DOWNLOAD_VPN", "1")
+    monkeypatch.setattr(d, "mutation", nullcontext)
+    monkeypatch.setattr(d, "check_disk", Mock())
+    monkeypatch.setattr(d.orchestrator, "current_inventory", lambda: {})
+    monkeypatch.setattr(d, "torrent_rows", lambda **kw: [row()] if kw.get("hashes") else [])
+    call = Mock()
+    monkeypatch.setattr(d, "call", call)
+    digest = row()["hash"]
+    with pytest.raises(HTTPException):
+        d.control(digest, "start")
+    call.assert_not_called()
+    d.control(digest, "stop")
+    assert call.call_count == 1

@@ -3,6 +3,8 @@ import { api, formatBytes, formatDuration } from "./api.js";
 
 export default function DownloadsPage() {
   const [data, setData] = useState(null);
+  const [vpn, setVpn] = useState(null);
+  const [vpnError, setVpnError] = useState("");
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
   const [magnet, setMagnet] = useState("");
@@ -15,10 +17,11 @@ export default function DownloadsPage() {
     if (inflight.current) return;
     inflight.current = true;
     try {
-      setData(await api("/downloads"));
-      setPollError("");
-    } catch (e) { setPollError(e.message); }
-    finally { inflight.current = false; }
+      await Promise.all([
+        api("/downloads").then(value => { setData(value); setPollError(""); }).catch(e => setPollError(e.message)),
+        api("/vpn").then(value => { setVpn(value); setVpnError(""); }).catch(e => { setVpn(null); setVpnError(e.message); })
+      ]);
+    } finally { inflight.current = false; }
   }
 
   useEffect(() => {
@@ -40,10 +43,22 @@ export default function DownloadsPage() {
   }
 
   const disabled = busy || !!pollError || !data;
+  const networkDisabled = disabled || !vpn?.traffic_allowed || !!vpnError;
   return <section className="core-page">
     <h2>Download Center</h2>
     <p>Download personali · qBittorrent 5 · nessuna modifica ai torrent di altre categorie.</p>
     <p>Attiva Download automatici dalla pagina Moduli. I magnet vengono aggiunti in stato fermo: avviali manualmente.</p>
+    <article className="core-module">
+      <h3>VPN · WireGuard / Gluetun</h3>
+      {vpnError && <p role="alert">{vpnError}</p>}
+      {!vpn && !vpnError && <p>Verifica VPN in corso…</p>}
+      {vpn && <>
+        <p role={vpn.state === "ready" ? "status" : "alert"}>{vpn.detail}</p>
+        <p>Politica VPN: {vpn.required ? "obbligatoria" : "opzionale"} · Gluetun: {vpn.gluetun} · Salute: {vpn.health || "—"}</p>
+        <p>Rete condivisa: {vpn.attached ? "sì" : "no"} · Firewall configurato: {vpn.firewall_configured ? "sì" : "non confermato"}</p>
+      </>}
+      <p>Lo stato non certifica l'IP pubblico né l'assenza di perdite. Configurazione e test dal terminale; Tailscale indipendente.</p>
+    </article>
     {pollError && <p role="alert">{pollError}</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -59,7 +74,7 @@ export default function DownloadsPage() {
         placeholder="magnet:?xt=urn:btih:..." maxLength={4096} required style={{width:"100%"}} />
       <p>Viene usato solo l'infohash: eventuali URL tracker e webseed nel magnet vengono rimossi.</p>
       <label><input type="checkbox" checked={authorized} onChange={e => setAuthorized(e.target.checked)} /> Sono autorizzato a scaricare e condividere il contenuto.</label>
-      <p><button disabled={disabled || !authorized || !magnet.trim()}>Aggiungi in pausa</button></p>
+      <p><button disabled={networkDisabled || !authorized || !magnet.trim()}>Aggiungi in pausa</button></p>
     </form>
     {data && <>
       <div className="core-module">
@@ -73,7 +88,7 @@ export default function DownloadsPage() {
           <p>{job.state} · {formatBytes(job.size)}</p>
           <progress max={1} value={Math.max(0, Math.min(1, job.progress || 0))} style={{width:"100%"}} />
           <p>{((job.progress || 0) * 100).toFixed(1)}% · {formatBytes(job.dlspeed)}/s · ETA {job.eta >= 0 && job.eta < 8640000 ? formatDuration(job.eta) : "—"}</p>
-          <button type="button" disabled={disabled} onClick={() => action("/" + job.hash + "/start")}>Avvia</button>{" "}
+          <button type="button" disabled={networkDisabled} onClick={() => action("/" + job.hash + "/start")}>Avvia</button>{" "}
           <button type="button" disabled={disabled} onClick={() => action("/" + job.hash + "/stop")}>Ferma</button>{" "}
           <button type="button" disabled={disabled} onClick={() => {
             if (window.confirm("Rimuovere il torrent dalla coda, conservando i file?")) action("/" + job.hash + "/remove");

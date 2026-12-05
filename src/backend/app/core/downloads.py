@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
 from ..auth import require_admin
-from . import events, orchestrator, resources
+from . import events, orchestrator, resources, vpn
 
 SOCKET = "/run/download-bridge/api.sock"
 CREDENTIALS = Path("/data/panel/download-credentials.json")
@@ -225,6 +225,13 @@ def mutation():
         orchestrator.LOCK.release()
 
 
+def check_vpn():
+    # Legacy isolated API tests do not have Docker. With the exclusive Core
+    # or mandatory policy, refresh topology immediately before network actions.
+    if orchestrator.enabled() or vpn.required():
+        vpn.require_ready(orchestrator.current_inventory(), traffic=True)
+
+
 def check_disk(remaining=0):
     settings = resources.policy()
     # La directory media può trovarsi su un mount diverso da DATA_DIR.
@@ -277,6 +284,7 @@ def add(body: AddRequest):
         if len(torrent_rows(category=CATEGORY)) >= MAX_JOBS:
             raise HTTPException(409, "Limite dei torrent personali raggiunto")
         check_disk()
+        check_vpn()
         payload = call("POST", "torrents/add", {
             "urls": "magnet:?xt=urn:btih:" + digest,
             "category": CATEGORY, "savepath": SAVE_PATH, "autoTMM": "false",
@@ -298,6 +306,7 @@ def control(digest: str, action: Literal["start", "stop", "remove", "record"]):
         if action == "start":
             remaining = row.get("amount_left")
             check_disk(max(0, remaining) if isinstance(remaining, int) else 0)
+            check_vpn()
         endpoint = "delete" if action == "remove" else action
         data = {"hashes": digest}
         if action == "remove":

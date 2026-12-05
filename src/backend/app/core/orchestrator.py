@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, StrictBool
 from .. import backup, desired
 from ..auth import require_admin
 from ..dockerutil import get_client
-from . import events, resources
+from . import events, resources, vpn
 from .registry import MANAGED_GROUPS, MANAGED_NAMES, MODULES, RETIRED_GROUPS, RETIRED_NAMES, UNMANAGED_GROUPS
 
 router = APIRouter(prefix="/api/core", tags=["core"], dependencies=[Depends(require_admin)])
@@ -36,6 +36,8 @@ def enabled():
 def guard_legacy(sid=None):
     if sid in RETIRED_GROUPS:
         raise HTTPException(404, "Servizio ritirato dal Core")
+    if vpn.required() and (sid is None or sid == "download"):
+        raise HTTPException(409, "VPN obbligatoria: usa la pagina Moduli del Core.")
     if enabled() and (sid is None or sid in MANAGED_GROUPS):
         raise HTTPException(409, "Modalità esclusiva: usa la pagina Moduli del Core.")
 
@@ -112,6 +114,8 @@ def plan(containers, target):
         missing = [n for n in m.containers if n not in containers and n not in m.optional]
         if missing:
             raise HTTPException(409, "Modulo non predisposto: " + ", ".join(missing))
+    if target == "download":
+        vpn.require_preflight(containers)
     stop = [n for sid, m in MODULES.items() if sid != target
             for n in reversed(m.containers) if n in containers]
     # Eventuali vecchi Plex/RomM sono inclusi nel piano di arresto, mai in avvio.
@@ -196,13 +200,19 @@ def execute(client, target, expected_plan=None):
         for name in p["start"]:
             c = containers[name]
             c.reload()
+            if target == "download" and name == "qbittorrent":
+                if "gluetun" in containers:
+                    containers["gluetun"].reload()
+                vpn.require_ready(containers)
             if c.status in INACTIVE:
                 c.start()
             wait_running(c)
             remember(name, "start")
-        result = describe(inventory(client))
-        active = [m["id"] for m in result if m["active"]]
         final = inventory(client)
+        if target == "download":
+            vpn.require_ready(final, traffic=True)
+        result = describe(final)
+        active = [m["id"] for m in result if m["active"]]
         retired_active = any(n in final and final[n].status not in INACTIVE for n in RETIRED_NAMES)
         if (retired_active or active != ([] if target == "eco" else [target])
                 or (target != "eco" and not any(m["id"] == target and m["running"] for m in result))):
