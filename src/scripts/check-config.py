@@ -242,7 +242,7 @@ jmounts = {v["target"]: v for v in jd.get("volumes") or []}
 check(set(jmounts) == {"/config", "/output"} and
       jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
       jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
-      all(v.get("bind", {}).get("create_host_path") is False for v in jmounts.values()), "JDownloader: solo due mount dedicati")
+      all(no_host_path(v) for v in jmounts.values()), "JDownloader: solo due mount dedicati")
 check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy") == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
 # Il bridge è l'unico intermediario applicativo: nessuna nuova rete del backend.
 bridge = svc.get("download-bridge", {})
