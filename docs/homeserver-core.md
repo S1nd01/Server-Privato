@@ -44,7 +44,7 @@ usare solo aggiornamenti mirati durante la prova. La policy di boot esplicita è
 I controlli Docker non garantiscono la disponibilità applicativa in assenza di healthcheck.
 Il lock assume un solo processo backend; non eseguire aggiornamenti/azioni esterne
 durante una transizione. Il Core usa il progetto Compose homeserver.
-Il Download Center personale v1 è descritto in [download-center.md](download-center.md). Non sono ancora presenti Navidrome, VPN autonoma,
+Il Download Center personale v1 è descritto in [download-center.md](download-center.md). La Music API v1 è descritta in [music.md](music.md). Non sono ancora presenti VPN autonoma,
 trasferimento effettivo di file tra moduli o budget dinamici di risorse.
 
 Per tornare alle azioni tradizionali: attendere la fine della transizione,
