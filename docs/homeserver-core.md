@@ -20,7 +20,7 @@ Un modulo è un insieme di container, non un singolo processo. I gruppi non incl
 arrestati dal Core. Immich include il riconoscimento, per ora. Gluetun rimane una
 dipendenza opzionale del gruppo download, non un modulo indipendente. Non si aggiungono
 reti o porte. I moduli opzionali non ancora creati sono indicati come da predisporre.
-L'API non crea, rimuove o riconfigura container.
+L'API non crea, rimuove o riconfigura container; la predisposizione è locale.
 
 ## Contratto API
 
@@ -40,8 +40,7 @@ L'API non crea, rimuove o riconfigura container.
 
 L'esclusività vale per le azioni del Core, non per Docker CLI, Portainer,
 Autoheal o aggiornamenti Compose. Un up generale può riaccendere i servizi:
-usare solo aggiornamenti mirati durante la prova. Non c'è ancora una policy
-di boot a moduli spenti, un rilevatore di attività o uno scheduler persistente.
+usare solo aggiornamenti mirati durante la prova. La policy di boot esplicita è descritta sotto; non c'è ancora un rilevatore di attività o uno scheduler persistente.
 I controlli Docker non garantiscono la disponibilità applicativa in assenza di healthcheck.
 Il lock assume un solo processo backend; non eseguire aggiornamenti/azioni esterne
 durante una transizione. Il Core usa il progetto Compose homeserver.
@@ -65,3 +64,40 @@ assente genera un avviso nella valutazione. CORE_REQUIRE_AC=1 richiede AC nota.
 Le soglie sono configurabili nel .env. I budget sono prudenziali, da calibrare;
 non sono riservazioni hardware, limiti cgroup, né un rilevatore di attività.
 Non vengono applicati arresti termici automatici o per inattività.
+
+## Predisposizione locale dei moduli e boot minimale
+
+Da terminale del server, come utente Docker autorizzato (non tramite un endpoint
+web), con .env e directory dati già preparati:
+
+```bash
+python3 src/scripts/core-admin.py prepare files
+python3 src/scripts/core-admin.py prepare files --apply
+```
+
+Per Copyparty serve prima la configurazione generata da copyparty-setup.sh.
+Per gli altri moduli sostituire files con l'id mostrato dal pannello.
+Il comando legge il Compose effettivo, valida le dipendenze, crea solo il gruppo
+selezionato senza avviarlo o ricrearlo e imposta restart=no. Non si amplia il
+Docker Gate. Un modulo già attivo, un container estraneo o una dipendenza esterna
+vengono rifiutati. Non eseguire contemporaneamente transizioni o altri comandi Docker.
+
+```bash
+python3 src/scripts/core-admin.py start-core
+python3 src/scripts/core-admin.py start-core --apply
+```
+
+Avvia soltanto frontend/backend/Gate, Tailscale, Unbound, Pi-hole e ntfy,
+usando le configurazioni e le credenziali esistenti. Non arresta gli altri
+servizi già attivi; verificare prima configurazione di DNS e accesso remoto.
+Per un collaudo solo locale bastano docker compose up -d --build frontend backend
+(con dipendenze, senza --no-deps). La modalità esclusiva resta opt-in.
+
+Per i moduli preesistenti, dopo avere selezionato Eco e verificato che tutti siano
+fermi, eseguire `python3 src/scripts/core-admin.py boot-policy --apply`.
+Imposta restart=no solo sui container applicativi esistenti. I servizi permanenti
+mantengono la policy Compose. Al riavvio i moduli così predisposti rimangono
+spenti, ma una ricreazione Compose fuori dal Core può ripristinare la vecchia
+policy: ripetere boot-policy dopo le manutenzioni. start.sh rifiuta l'avvio
+generale con CORE_EXCLUSIVE_ENABLED=1; Docker CLI e Portainer restano esterni
+alla protezione. Non è ancora una policy di provisioning da browser.

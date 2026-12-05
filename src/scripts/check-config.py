@@ -505,6 +505,23 @@ if cfg_vpn:
     vsock = sorted(n for n, c in vs.items() if any(v.get("source") == "/var/run/docker.sock" for v in (c.get("volumes") or [])))
     check(vsock == expected_sock, f"con la VPN i container col socket Docker cambiano: {vsock}")
 
+# Il provisioning usa il Compose risolto, incluso l'overlay VPN.
+begin("core")
+import importlib.util
+core_spec = importlib.util.spec_from_file_location("core_admin", ROOT / "src/scripts/core-admin.py")
+core_admin = importlib.util.module_from_spec(core_spec)
+core_spec.loader.exec_module(core_admin)
+for model in (cfg, cfg_vpn):
+    if model is not None:
+        try:
+            core_admin.essential_services(model)
+            for module_id in core_admin.MODULES:
+                core_admin.module_services(model, module_id)
+        except (RuntimeError, KeyError) as exc:
+            check(False, f"Core: {exc}")
+        else:
+            check(True, "Core: chiusura delle dipendenze")
+
 print("Controllo di coerenza:")
 for name, n in counts.items():
     bad = sum(1 for f in fails if f.startswith(f"[{name}]"))

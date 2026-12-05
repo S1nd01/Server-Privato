@@ -7,6 +7,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ./src/scripts/sync-env.sh
 compose=(docker compose)
+# Evita che il vecchio comando generale riaccenda moduli esclusivi.
+exclusive="$("${compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["backend"]["environment"].get("CORE_EXCLUSIVE_ENABLED", "0"))')"
+if [ "$exclusive" = 1 ]; then
+  echo "Core esclusivo: usa python3 src/scripts/core-admin.py start-core --apply o gli aggiornamenti mirati." >&2
+  exit 1
+fi
 if [ "$#" -eq 0 ]; then
   data_dir="$(sed -n 's/^DATA_DIR=//p' .env)"
   if grep -qE '^TELEGRAM_CHAT_ID=-?[0-9]+$' .env &&
