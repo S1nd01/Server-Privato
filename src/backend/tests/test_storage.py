@@ -65,3 +65,13 @@ def test_storage_deduplicates_filesystem(tree, monkeypatch):
     data = storage.status()
     assert len(data["volumes"]) == 1
     assert "Musica" in data["volumes"][0]["roots"]
+
+
+def test_import_audit_is_idempotent_and_opaque(tmp_path, monkeypatch):
+    from app.core import events
+    monkeypatch.setattr(events, "DB", tmp_path / "events.sqlite3")
+    value = {"destination": "films", "name": "private name.mkv", "sha256": "a" * 64, "bytes": 42}
+    a = storage.record_import_receipt(value)
+    b = storage.record_import_receipt(value)
+    assert a["event_id"] == b["event_id"] and a["topic"] == "storage.import.completed"
+    assert "private name" not in str(a)

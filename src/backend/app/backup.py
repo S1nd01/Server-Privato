@@ -487,7 +487,7 @@ def start_job(client, kind: str) -> dict:
             if not paths and not photos:
                 raise HTTPException(409, "Non c'è ancora nulla da salvare: avvia prima almeno un servizio")
             with_data = bool(paths)
-            warnings = _vaultwarden_dump(client) + _immich_dump_warnings()
+            warnings = (_vaultwarden_dump(client) if "vaultwarden" in paths else []) + _immich_dump_warnings()
             cmd = build_backup_cmd(paths, photos)
         elif kind == "forget":
             cmd = build_forget_cmd(cfg["keep"])

@@ -3,6 +3,10 @@
 No recursive scan, shell, raw device access, arbitrary paths or writes.
 """
 import os
+import hashlib
+import json
+import re
+import sys
 from pathlib import Path
 import shutil
 import stat
@@ -136,3 +140,29 @@ def entries(root: str, limit: int = Query(50, ge=1, le=100)):
     finally:
         if fd is not None:
             os.close(fd)
+
+
+def record_import_receipt(value):
+    """Local docker-exec entrypoint; no web write endpoint and no file writes."""
+    from . import events
+    destination = value.get("destination")
+    digest = value.get("sha256")
+    size = value.get("bytes")
+    name = value.get("name")
+    if (destination not in {"films", "series", "music"}
+            or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or type(size) is not int or size <= 0
+            or not isinstance(name, str) or name in {"", ".", ".."} or "/" in name or "\x00" in name):
+        raise ValueError("Ricevuta importazione non valida")
+    # Opaque deterministic identifier; no filename/path sent to the event bus.
+    artifact = hashlib.sha256(json.dumps([destination, name, digest], ensure_ascii=True).encode()).hexdigest()
+    return events.record_import(artifact, destination, digest, size)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--record-import"]:
+        raise SystemExit("Uso locale: --record-import")
+    try:
+        record_import_receipt(json.loads(sys.stdin.read(8193)))
+    except (ValueError, TypeError, AttributeError, HTTPException):
+        raise SystemExit("Ricevuta Event Bus non registrata")

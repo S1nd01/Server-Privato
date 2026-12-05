@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import importlib.util
+import json
+import subprocess
 import os
 from pathlib import Path
 import stat
@@ -129,7 +131,20 @@ def main():
             admin.require_inactive(admin.inspect_known(cfg, admin.MANAGED_NAMES | set(admin.RETIRED_NAMES)))
             result = copy_file(data_dir, args.destination, args.relative, reserve * 1024**3, args.apply)
             print("Importazione verificata:" if args.apply else "Anteprima (nessuna modifica):", result)
-            print("L'originale resta nei download. Verifica prima che il download sia completo.")
+            print("L'originale resta nei download.")
+            if args.apply:
+                receipt = {"destination": args.destination, "name": args.relative.split("/")[-1],
+                           "sha256": result["sha256"], "bytes": result["bytes"]}
+                # Docker admin is trusted; no HTTP mutation or additional mount.
+                try:
+                    call = subprocess.run(["docker", "exec", "-i", "hs_backend", "python", "-m",
+                                           "app.core.storage", "--record-import"],
+                                          input=json.dumps(receipt), text=True, capture_output=True, timeout=15)
+                    if call.returncode:
+                        raise RuntimeError("audit")
+                    print("Evento storage.import.completed registrato.")
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    print("AVVISO: copia riuscita, evento non confermato. Non ripetere la copia.", file=sys.stderr)
         finally:
             os.close(fd)
         return 0

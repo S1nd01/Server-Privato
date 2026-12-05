@@ -60,5 +60,9 @@ jobs:
           restic init
           restic backup /work/source
           restic check --read-data
-          restic restore latest --target /work/restore
+          restic stats --mode restore-size --json latest | python -c 'import json,sys; assert json.load(sys.stdin)["total_size"] > 0'
+          restic restore latest --verify --target /work/restore
           cmp "$dir/source/prova.txt" "$dir/restore/work/source/prova.txt"
+
+      - name: Restic reale attraverso API e Docker Gate
+        run: python src/scripts/test-restic-ci.py

@@ -109,6 +109,14 @@ def record_download(digest):
                        {"torrent_hash": digest}, "recorded", time.time())
 
 
+def record_import(artifact_id, destination, digest, size):
+    """Audit only, emitted by the local import CLI after verified publication."""
+    with transaction() as db:
+        return _insert(db, "import:" + artifact_id, "storage.import.completed", "storage", None,
+                       {"artifact_id": artifact_id, "destination": destination, "sha256": digest, "bytes": size},
+                       "recorded", time.time())
+
+
 class Handoff(BaseModel):
     event_id: UUID
     artifact_id: UUID

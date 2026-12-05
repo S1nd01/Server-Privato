@@ -45,9 +45,12 @@ esterno. L'hash prova uguaglianza della copia, non autenticità o sicurezza
 del file. Nessuna scansione antivirus o esecuzione dei contenuti.
 
 Dopo il successo attiva il modulo Film e serie o Musica e avvia la scansione
-nativa della libreria. L'importazione automatica su evento e i destinatari
-applicativi dell'Event Bus restano una fase successiva: il record
-download.completed da solo non autorizza una copia.
+nativa della libreria. Il comando locale registra un evento di audit `storage.import.completed`
+tramite il backend dopo la copia verificata (identificatore opaco, hash,
+dimensione e destinazione; nessun percorso nel messaggio). Se l'Event Bus
+non è disponibile, la copia resta riuscita e viene mostrato un avviso.
+L'importazione automatica su evento e i destinatari applicativi dell'Event
+Bus restano una fase successiva: download.completed da solo non autorizza una copia.
 
 ## Backup
 
