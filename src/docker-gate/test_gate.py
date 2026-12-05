@@ -115,7 +115,8 @@ def test_endpoint_pericolosi_rifiutati():
 
 
 def test_wait_e_rimozione_solo_per_il_job():
-    g = make_gate({JOBID: {"Name": "/restic_job", "Config": {"Labels": {"hs.gate": "1"}, "Image": IMG}}})
+    info = {"Name": "/restic_job", "Config": {"Labels": {"hs.gate": "1"}, "Image": IMG}}
+    g = make_gate({JOBID: info, "restic_job": info})
     ok(g, "POST", "/containers/restic_job/wait")
     ok(g, "POST", f"/containers/{JOBID}/wait")
     ok(g, "DELETE", f"/containers/{JOBID}?force=1")
@@ -429,3 +430,11 @@ def test_reale_core_legacy_restic_job_non_blocca_eco(real, tmp_path, monkeypatch
     finally:
         legacy.remove(force=True)
         service.start()
+
+
+def test_named_legacy_job_only_inspect():
+    g = make_gate({"restic_job": {"Name": "/restic_job", "Config": {"Labels": {}, "Image": "old"}}})
+    ok(g, "GET", "/containers/restic_job/json")
+    no(g, "POST", "/containers/restic_job/start")
+    no(g, "DELETE", "/containers/restic_job")
+    no(g, "GET", "/containers/restic_job/logs")

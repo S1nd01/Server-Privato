@@ -5,11 +5,12 @@ import { Card, Empty, StateDot } from "./ui.jsx";
 export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
   const [confirmForget, setConfirmForget] = useState(false);
   const running = data?.job?.result === "running";
-  const blocked = running || loading || data?.disk?.present === false;
+  const blocked = running || loading || data?.disk?.present === false || data?.job?.legacy;
   const actions = data?.initialized
     ? [
         { kind: "backup", label: "Esegui backup", primary: true },
-        { kind: "check", label: "Controlla integrità" },
+        { kind: "check", label: "Controlla struttura" },
+        { kind: "check-data", label: "Verifica tutti i dati" },
         { kind: "forget", label: "Pulisci vecchie copie", danger: true },
       ]
     : [{ kind: "init", label: "Prepara archivio", primary: true }];
@@ -92,6 +93,11 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
                   : "Disco esterno non collegato"}
               </div>
             )}
+            {data.capacity && <p>Archivio: {formatBytes(data.capacity.available)} liberi · riserva {formatBytes(data.capacity.reserve)}.
+              {data.capacity.same_filesystem && " ATTENZIONE: stesso filesystem dei dati, non è una copia su altro disco."}
+              {!data.capacity.allowed && " Spazio insufficiente per scrivere."}</p>}
+            {data.eco_required && <p>Per eseguire un backup seleziona prima Eco. I servizi infrastrutturali restano attivi.</p>}
+            {data.job?.legacy && <p className="warning-box">Job Restic precedente non autorizzato o di altro archivio. Usa il comando locale retire-restic-job (vedi docs/restic.md).</p>}
             <div className="action-row">
               {actions.map((a) => (
                 <button
@@ -100,7 +106,7 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
                     "button " +
                     (a.primary ? "primary" : a.danger ? "danger" : "subtle")
                   }
-                  disabled={blocked}
+                  disabled={blocked || (["init","backup","forget"].includes(a.kind) && data.capacity?.allowed === false)}
                   onClick={() =>
                     a.kind === "forget" ? setConfirmForget(true) : onJob(a.kind)
                   }

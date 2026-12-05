@@ -20,13 +20,14 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from docker.errors import APIError, ContainerError, NotFound
+from docker.errors import APIError, ContainerError, DockerException, NotFound
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -111,6 +112,28 @@ def _archive_write_lock():
         os.close(fd)
 
 
+def require_idle(client):
+    """Shared guard: no inspect by ID, including old named and unnamed jobs."""
+    try:
+        rows = client.api.containers(all=True)
+    except DockerException as exc:
+        raise HTTPException(503, "Impossibile verificare lo stato dei backup") from exc
+    for row in rows:
+        names = row.get("Names") or []
+        labels = row.get("Labels") or {}
+        if "/" + JOB_NAME in names or LABEL in labels or labels.get("hs.gate") == "1":
+            if row.get("State") not in {"created", "exited"}:
+                raise Busy()
+
+
+def require_eco(client):
+    from .core import orchestrator
+    if orchestrator.enabled():
+        rows = orchestrator.current_inventory() if client is None else orchestrator.inventory(client)
+        if any(c.status not in orchestrator.INACTIVE for c in rows.values()):
+            raise HTTPException(409, "Prima seleziona Eco e termina le attività applicative.")
+
+
 def _int_env(name: str, default: int) -> int:
     try:
         return max(0, int(os.environ.get(name, "")))
@@ -128,6 +151,10 @@ def _cfg() -> dict:
         "disk": os.environ.get("BACKUP_DISK_DIR", "").strip(),   # vuoto = archivio locale, senza disco da controllare
         "parent": os.environ.get("BACKUP_MOUNT_PARENT", "").strip() or (os.environ.get("HOST_DATA_DIR", "").rstrip("/") + "/backups"),
         "warn_days": _int_env("BACKUP_WARN_DAYS", 14),
+        "reserve_gib": _int_env("BACKUP_RESERVE_GIB", 2),
+        "include_music": os.environ.get("RESTIC_INCLUDE_MUSIC") == "1",
+        "include_media": os.environ.get("RESTIC_INCLUDE_MEDIA") == "1",
+        "include_files": os.environ.get("RESTIC_INCLUDE_FILES") == "1",
         "keep": {
             "daily": _int_env("RESTIC_KEEP_DAILY", 7),
             "weekly": _int_env("RESTIC_KEEP_WEEKLY", 4),
@@ -177,7 +204,16 @@ def _resolve(cfg: dict) -> dict:
 
 def _disk_present(res: dict) -> bool:
     """Con un disco configurato: c'e' il file marcatore? (Una cartella vuota creata da Docker NON lo ha.)"""
-    return res["disk"] is not None and (res["disk"] / MARKER).is_file()
+    disk = res["disk"]
+    if disk is None:
+        return False
+    try:
+        marker = disk / MARKER
+        return (not disk.is_symlink() and disk.is_mount()
+                and disk.stat().st_dev != LOCAL_DATA.stat().st_dev
+                and marker.is_file() and not marker.is_symlink())
+    except OSError:
+        return False
 
 
 def _problems(cfg: dict) -> list[str]:
@@ -219,8 +255,34 @@ def _initialized(cfg: dict) -> bool:
     return repo is not None and (repo / "config").is_file()
 
 
-def _existing_sources() -> list[str]:
-    return [s for s in SOURCES if (LOCAL_DATA / s).exists()]
+def selected_sources(cfg):
+    return SOURCES + (["music"] if cfg["include_music"] else []) + (
+        ["media/Film", "media/Serie TV"] if cfg["include_media"] else []) + (
+        ["scambio", "sync"] if cfg["include_files"] else [])
+
+
+def _existing_sources(cfg) -> list[str]:
+    return [s for s in selected_sources(cfg) if (LOCAL_DATA / s).exists()]
+
+
+def capacity(cfg):
+    repo = _resolve(cfg)["repo"]
+    if repo is None or (_disk_info(cfg) is not None and not _disk_present(_resolve(cfg))):
+        return None
+    try:
+        usage = shutil.disk_usage(repo)
+        same = repo.stat().st_dev == LOCAL_DATA.stat().st_dev
+        reserve = max(cfg["reserve_gib"], _int_env("CORE_RESERVE_DISK_GIB", 20) if same else 0) * 1024**3
+        return {"total": usage.total, "available": usage.free, "reserve": reserve,
+                "same_filesystem": same, "allowed": usage.free >= reserve}
+    except OSError:
+        return None
+
+
+def require_capacity(cfg):
+    cap = capacity(cfg)
+    if not cap or not cap["allowed"]:
+        raise HTTPException(409, "Spazio archivio non verificabile o sotto la riserva minima.")
 
 
 def _parse_ts(value) -> datetime | None:
@@ -253,7 +315,7 @@ def _repo_last_backup(cfg: dict) -> datetime | None:
 def _remember_last(job: dict | None) -> None:
     """Annota l'ultimo backup riuscito: dopo un'operazione di pulizia il lavoro precedente sparisce, e a disco
     scollegato non c'e' l'archivio da cui leggere la data."""
-    if not job or job.get("kind") != "backup" or job.get("result") not in ("ok", "warning"):
+    if not job or job.get("legacy") or job.get("kind") != "backup" or job.get("result") not in ("ok", "warning"):
         return
     finished = _parse_ts(job.get("finished_at"))
     if finished is None or finished.year < 2000:   # Docker mette 0001-01-01 se non e' ancora finito
@@ -295,7 +357,7 @@ def build_backup_cmd(paths: list[str], photos: bool) -> list[str]:
 def build_forget_cmd(keep: dict) -> list[str]:
     return [
         "-r", "/repo", "forget", "--prune",
-        "--host", HOST_TAG, "--tag", HOST_TAG, "--group-by", "host",
+        "--host", HOST_TAG, "--tag", HOST_TAG, "--group-by", "host,paths",
         "--keep-daily", str(keep["daily"]),
         "--keep-weekly", str(keep["weekly"]),
         "--keep-monthly", str(keep["monthly"]),
@@ -329,11 +391,17 @@ def _result(kind: str | None, status: str, code: int | None) -> str:
     return "failed"
 
 
-def _job_info(c) -> dict:
-    c.reload()
+def _job_info(c, cfg=None) -> dict:
+    # containers.get() already inspected by name; never reload an old job by ID.
+    cfg = _cfg() if cfg is None else cfg
     state = c.attrs["State"]
     kind = c.labels.get("hs.kind")
+    conf = c.attrs.get("Config") or {}
+    trusted = (c.labels.get("hs.gate") == "1" and conf.get("Image") == cfg["image"]
+               and any(m.get("Destination") == "/repo" and m.get("Source") == cfg["repo"]
+                       for m in c.attrs.get("Mounts", [])))
     return {
+        "legacy": not trusted,
         "kind": kind,
         "status": c.status,
         "result": _result(kind, c.status, state.get("ExitCode")),
@@ -368,9 +436,13 @@ def _immich_dump_warnings() -> list[str]:
     uploads = LOCAL_DATA / "immich/upload"
     if not uploads.is_dir():
         return []
-    if any(p.is_file() for p in (uploads / "backups").glob("*.sql.gz")):
-        return []
-    return ["Immich: nessun dump del database trovato. Verifica i backup automatici in Immich."]
+    try:
+        newest = max((p.stat().st_mtime for p in (uploads / "backups").glob("*.sql.gz") if p.is_file()), default=0)
+        if newest and 0 <= datetime.now(timezone.utc).timestamp() - newest <= 48 * 3600:
+            return []
+    except OSError:
+        pass
+    return ["Immich: dump del database assente o più vecchio di 48 ore. Verifica i backup automatici."]
 
 
 def start_job(client, kind: str) -> dict:
@@ -385,15 +457,20 @@ def start_job(client, kind: str) -> dict:
             raise HTTPException(409, "L'archivio esiste già")
         if kind != "init" and not initialized:
             raise HTTPException(409, "Prepara prima l'archivio")
-        if client.containers.list(filters={"label": LABEL, "status": "running"}):
-            raise Busy()
+        require_idle(client)
+        if kind == "backup":
+            require_eco(client)
+        if kind in {"init", "backup", "forget"}:
+            require_capacity(cfg)
+        if kind == "forget" and not any(cfg["keep"].values()):
+            raise HTTPException(409, "Conservazione non valida: mantieni almeno una politica positiva.")
 
         warnings: list[str] = []
         with_data = photos = False
         if kind == "init":
             cmd = ["-r", "/repo", "init"]
         elif kind == "backup":
-            paths = _existing_sources()
+            paths = _existing_sources(cfg)
             photos = bool(cfg["photos"]) and LOCAL_PHOTOS.is_dir()
             if not paths and not photos:
                 raise HTTPException(409, "Non c'è ancora nulla da salvare: avvia prima almeno un servizio")
@@ -403,7 +480,7 @@ def start_job(client, kind: str) -> dict:
         elif kind == "forget":
             cmd = build_forget_cmd(cfg["keep"])
         else:
-            cmd = ["-r", "/repo", "check"]
+            cmd = ["-r", "/repo", "check"] + (["--read-data"] if kind == "check-data" else [])
 
         vols = _base_volumes(cfg)
         if with_data:
@@ -413,8 +490,13 @@ def start_job(client, kind: str) -> dict:
 
         try:
             previous = client.containers.get(JOB_NAME)
-            _remember_last(_job_info(previous))
-            previous.remove(force=True)
+            info = _job_info(previous, cfg)
+            if info["status"] not in {"created", "exited"}:
+                raise Busy()
+            if info["legacy"]:
+                raise HTTPException(409, "Vecchio restic_job non autorizzato o di altro archivio: usa retire-restic-job dal terminale.")
+            _remember_last(info)
+            previous.remove(force=False)
         except NotFound:
             pass
         if kind == "backup":
@@ -426,6 +508,7 @@ def start_job(client, kind: str) -> dict:
                 cfg["image"], cmd, name=JOB_NAME, detach=True,
                 labels={LABEL: "1", "hs.kind": kind}, environment=_env(), volumes=vols,
                 use_config_proxy=False,
+                network_mode="none",
                 cpu_shares=256,  # priorita' bassa: se il server e' occupato i servizi passano avanti (default 1024)
             )
         except APIError as exc:
@@ -434,7 +517,7 @@ def start_job(client, kind: str) -> dict:
 
 
 class JobRequest(BaseModel):
-    kind: Literal["init", "backup", "forget", "check"]
+    kind: Literal["init", "backup", "forget", "check", "check-data"]
 
 
 @router.post("/jobs", status_code=202, dependencies=[Depends(require_admin)])   # solo l'admin: init, backup, pulizia, controllo
@@ -448,6 +531,8 @@ def job_logs(tail: int = 60):
         c = get_client().containers.get(JOB_NAME)
     except NotFound:
         raise HTTPException(404, "Nessuna operazione di backup finora")
+    if _job_info(c)["legacy"]:
+        return {"logs": "Job precedente non autorizzato: consulta il log localmente e usa retire-restic-job."}
     text = c.logs(tail=max(1, min(tail, 500))).decode(errors="replace")
     return {"logs": text.replace("\r", "\n")}
 
@@ -479,7 +564,7 @@ def status():
         warnings = state.get("last_job_warnings", [])
     disk = _disk_info(cfg)
     usable = not problems and (disk is None or disk["present"])
-    sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in SOURCES]
+    sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in selected_sources(cfg)]
     if cfg["photos"]:
         sources.append({"path": "Foto esterne", "exists": LOCAL_PHOTOS.is_dir()})
     last = None if problems else _last_backup_at(cfg)
@@ -493,6 +578,9 @@ def status():
         "repo": cfg["repo"] or None,
         "disk": disk,
         "manual_only": True,
+        "capacity": capacity(cfg),
+        "eco_required": os.environ.get("CORE_EXCLUSIVE_ENABLED") == "1",
+        "optional_sources": {"music": cfg["include_music"], "media": cfg["include_media"], "files": cfg["include_files"]},
         "keep": cfg["keep"],
         "last_backup_at": last.isoformat() if last else None,
         "last_complete_backup_at": complete.isoformat() if complete else None,
@@ -545,19 +633,20 @@ def snapshots():
     if not _initialized(cfg):
         raise HTTPException(409, "Prepara prima l'archivio")
     client = get_client()
-    job = _current_job(client)
-    if job and job["status"] == "running":
-        raise HTTPException(409, "C'è un'operazione in corso: riprova quando finisce")
-    try:
-        out = client.containers.run(
-            cfg["image"], ["-r", "/repo", "snapshots", "--json", "--host", HOST_TAG],
-            detach=False, remove=True, stdout=True, stderr=False,
-            environment=_env(), volumes=_base_volumes(cfg), use_config_proxy=False,
-        )
-    except ContainerError as exc:
-        raise HTTPException(502, f"restic: {_text(exc.stderr)[-300:] or 'errore sconosciuto'}")
-    except APIError as exc:
-        raise HTTPException(502, f"Docker: {exc.explanation or exc}")
+    with _lock, _archive_write_lock():
+        _require_disk(cfg)
+        require_idle(client)
+        try:
+            out = client.containers.run(
+                cfg["image"], ["-r", "/repo", "snapshots", "--json", "--host", HOST_TAG],
+                detach=False, remove=True, stdout=True, stderr=False,
+                environment=_env(), volumes=_base_volumes(cfg), use_config_proxy=False,
+                network_mode="none", labels={LABEL: "1", "hs.kind": "snapshots"},
+            )
+        except ContainerError as exc:
+            raise HTTPException(502, "Restic non riesce a leggere gli snapshot; verifica archivio e passphrase.") from exc
+        except APIError as exc:
+            raise HTTPException(502, "Docker Gate ha rifiutato la consultazione Restic.") from exc
     return parse_snapshots(out)
 
 
@@ -566,7 +655,7 @@ def snapshots():
 def _load_state() -> dict:
     try:
         data = json.loads(STATE_FILE.read_text())
-        return data if isinstance(data, dict) else {}
+        return data if isinstance(data, dict) and data.get("repo") == _cfg()["repo"] else {}
     except (OSError, ValueError):
         return {}
 
@@ -575,7 +664,7 @@ def _save_state(state: dict) -> None:
     try:
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STATE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state))
+        tmp.write_text(json.dumps({**state, "repo": _cfg()["repo"]}))
         tmp.replace(STATE_FILE)
     except OSError:
         log.warning("Non riesco a salvare lo stato del backup in %s", STATE_FILE)

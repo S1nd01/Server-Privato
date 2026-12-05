@@ -149,22 +149,7 @@ def wait_running(container, timeout=180):
 
 
 def require_backup_idle(client):
-    """Usa il riepilogo Docker, senza reload per ID di job Restic legacy.
-
-    I job creati prima del Gate (o con una diversa immagine Restic) possono
-    essere rifiutati da inspect per ID. Non occorre leggerne Config, log o
-    mount per sapere se sono attivi. In caso di errore non si commuta.
-    """
-    try:
-        rows = client.api.containers(all=True)
-    except DockerException as exc:
-        raise HTTPException(503, "Impossibile verificare lo stato dei backup: transizione annullata") from exc
-    for row in rows:
-        names = row.get("Names") or []
-        labels = row.get("Labels") or {}
-        if "/" + backup.JOB_NAME in names or backup.LABEL in labels:
-            if row.get("State") not in INACTIVE:
-                raise HTTPException(409, "Backup in corso o non in stato sicuro")
+    backup.require_idle(client)
 
 
 def execute(client, target, expected_plan=None):

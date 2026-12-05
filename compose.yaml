@@ -81,6 +81,10 @@ services:
       BACKUP_DISK_DIR: ${BACKUP_DISK_DIR:-}
       BACKUP_MOUNT_PARENT: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
       BACKUP_WARN_DAYS: ${BACKUP_WARN_DAYS:-14}
+      BACKUP_RESERVE_GIB: ${BACKUP_RESERVE_GIB:-2}
+      RESTIC_INCLUDE_MUSIC: ${RESTIC_INCLUDE_MUSIC:-0}
+      RESTIC_INCLUDE_MEDIA: ${RESTIC_INCLUDE_MEDIA:-0}
+      RESTIC_INCLUDE_FILES: ${RESTIC_INCLUDE_FILES:-0}
       RESTIC_KEEP_DAILY: ${RESTIC_KEEP_DAILY:-7}
       RESTIC_KEEP_WEEKLY: ${RESTIC_KEEP_WEEKLY:-4}
       RESTIC_KEEP_MONTHLY: ${RESTIC_KEEP_MONTHLY:-6}
@@ -1261,6 +1265,7 @@ services:
   # Ripristino da backup:   docker compose run --rm restic snapshots
   #                         docker compose run --rm restic restore latest --target /restore
   restic:
+    network_mode: none
     image: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
     profiles: ["tools"]
     environment:

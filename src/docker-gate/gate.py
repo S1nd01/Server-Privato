@@ -119,7 +119,14 @@ class Gate:
         if ref in self.cfg.panel:
             return "panel", ref
         if ref == JOB_NAME:
-            return "job", ref
+            info = self._upstream_json(f"/containers/{ref}/json")
+            if info is None:
+                return "missing", ref
+            conf = info.get("Config") or {}
+            if (conf.get("Labels") or {}).get(GATE_LABEL) == "1" and conf.get("Image") == self.cfg.image:
+                return "job", ref
+            # Solo inspect per nome, mai avvio/log/rimozione di un vecchio job.
+            return "legacy_job", ref
         if HEX_ID.fullmatch(ref):
             info = self._upstream_json(f"/containers/{ref}/json")
             if info is None:
@@ -264,7 +271,7 @@ class Gate:
         hc = data.get("HostConfig") or {}
         if not isinstance(hc, dict) or set(hc) - HOSTCONFIG_KNOWN:
             raise Deny(f"create: HostConfig con campi non ammessi: {sorted(set(hc) - HOSTCONFIG_KNOWN) if isinstance(hc, dict) else hc}")
-        if hc.get("NetworkMode") not in (None, "", "default", "bridge"):
+        if hc.get("NetworkMode") not in (None, "", "default", "bridge", "none"):
             raise Deny("create: rete non ammessa")
         if not isinstance(hc.get("CpuShares", 0), int) or isinstance(hc.get("CpuShares"), bool):
             raise Deny("create: CpuShares non valido")
