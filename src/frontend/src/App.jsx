@@ -15,6 +15,7 @@ import HostStatusPage from "./HostStatus.jsx";
 import CorePage from "./Core.jsx";
 import DownloadsPage from "./Downloads.jsx";
 import MusicPage from "./Music.jsx";
+import { PhotosPage, MediaPage } from "./Libraries.jsx";
 import "./core.css";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
@@ -30,6 +31,8 @@ const NAV = [
   { id: "core", label: "Moduli" },
   { id: "downloads", label: "Download" },
   { id: "music", label: "Musica" },
+  { id: "photos", label: "Foto" },
+  { id: "media", label: "Film e serie" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
 
@@ -472,6 +475,8 @@ function DashboardApp() {
           {page === "core" && <CorePage />}
           {page === "downloads" && <DownloadsPage />}
           {page === "music" && <MusicPage />}
+          {page === "photos" && <PhotosPage />}
+          {page === "media" && <MediaPage />}
           {page === "resources" && (
             <ResourcesPage stats={stats} services={services} />
           )}

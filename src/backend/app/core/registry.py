@@ -30,7 +30,7 @@ MODULES = {
     "download": module("Download automatici", ("download",)),
     "music": module("Musica", ("music",)),
     "photos": module("Foto e riconoscimento", ("immich", "immich-ml"),
-                     ("immich_postgres", "immich_redis", "immich_machine_learning", "immich_server")),
+                     ("immich_postgres", "immich_redis", "immich_machine_learning", "immich_server", "photos-bridge")),
     "media": module("Film e serie", ("jellyfin", "seerr", "maintainerr")),
     "files": module("Scambio file", ("scambio",)),
     "conversion": module("Conversione file", ("convertx",)),

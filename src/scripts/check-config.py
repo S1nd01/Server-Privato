@@ -266,6 +266,24 @@ for n, spec in svc.items():
     else:
         check(not mounts, f"{n}: non deve accedere al socket musica")
 
+# Bridge lettura librerie: nessuna nuova connessione TCP del backend.
+for mode, network in (("photos", "photos"), ("media", "media")):
+    name = mode + "-bridge"
+    relay = svc.get(name, {})
+    volume = mode + "_bridge_socket"
+    check(nets_of(name) == {network}, f"{name}: rete esclusiva")
+    check(not relay.get("ports") and relay.get("read_only") is True
+          and "ALL" in (relay.get("cap_drop") or []) and relay.get("restart") == "no",
+          f"{name}: niente porte, sola lettura, cap_drop ALL, restart=no")
+    check(len(relay.get("volumes") or []) == 2, f"{name}: solo codice e socket")
+    for n, spec in svc.items():
+        mounts = [v for v in spec.get("volumes") or [] if v.get("source") == volume]
+        if n in {"backend", name}:
+            check(len(mounts) == 1 and mounts[0].get("target") == "/run/" + name
+                  and bool(mounts[0].get("read_only")) == (n == "backend"), f"{name}: mount dedicato")
+        else:
+            check(not mounts, f"{n}: non deve accedere a {volume}")
+
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
 LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR

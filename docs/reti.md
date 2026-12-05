@@ -63,3 +63,7 @@ Il container download-bridge sta solo in arr, senza porte pubblicate e senza soc
 ### Music API
 
 Navidrome e music-bridge condividono la sola rete music (10.89.27.0/29) con Tailscale. Il backend non entra in questa rete: il socket Unix del bridge è l'unico canale applicativo. Navidrome pubblica 4533 soltanto su localhost e tramite Tailscale Serve; niente Funnel. La libreria musicale è montata in sola lettura.
+
+### Foto e Film e serie
+
+photos-bridge (solo photos) e media-bridge (solo media) sono relay di consultazione con socket Unix distinti, montati in sola lettura dal backend. Nessun nuovo accesso TCP, porta host, mount di dati o Docker socket. Le interfacce Immich, Jellyfin e Seerr usano le porte e le regole Tailscale già esistenti.

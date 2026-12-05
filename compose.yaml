@@ -99,6 +99,8 @@ services:
       - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
       - download_bridge_socket:/run/download-bridge:ro   # socket applicativo Unix, NON Docker
       - music_bridge_socket:/run/music-bridge:ro
+      - photos_bridge_socket:/run/photos-bridge:ro
+      - media_bridge_socket:/run/media-bridge:ro
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
       - autoheal=true
@@ -247,6 +249,25 @@ services:
       - autoheal=true
     restart: unless-stopped
 
+  photos-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: photos-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py", "photos"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/library-bridge:/app:ro
+      - photos_bridge_socket:/run/photos-bridge
+    networks: [photos]
+    depends_on:
+      - immich-server
+    restart: "no"
+
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-v3.4.2}
     container_name: immich_machine_learning
@@ -328,6 +349,25 @@ services:
     labels:
       - autoheal=true
     restart: unless-stopped
+
+  media-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: media-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py", "media"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/library-bridge:/app:ro
+      - media_bridge_socket:/run/media-bridge
+    networks: [media]
+    depends_on:
+      - jellyfin
+    restart: "no"
 
   # ---------- Plex (docs/plex.md) ----------
   # Alternativa/complemento a Jellyfin sulla stessa cartella media (/media, in sola lettura): Radarr e Sonarr scrivono li', Plex legge.
@@ -859,7 +899,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,download-bridge,navidrome,music-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,photos-bridge,jellyfin,media-bridge,seerr,maintainerr,gluetun,qbittorrent,download-bridge,navidrome,music-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1326,3 +1366,5 @@ networks:
 volumes:
   download_bridge_socket:
   music_bridge_socket:
+  photos_bridge_socket:
+  media_bridge_socket:

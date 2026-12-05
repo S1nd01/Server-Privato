@@ -22,6 +22,7 @@ SERVICES = {
             "immich_server",
             "immich_redis",
             "immich_postgres",
+            "photos-bridge",
         ],
         "scheme": "http",
         "url_port": 2283,
@@ -46,7 +47,7 @@ SERVICES = {
     "jellyfin": {
         "name": "Jellyfin",
         "description": "Film, serie e musica in streaming",
-        "containers": ["jellyfin"],
+        "containers": ["jellyfin", "media-bridge"],
         "scheme": "http",
         "url_port": 8096,
     },
