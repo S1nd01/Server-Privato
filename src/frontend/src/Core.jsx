@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatBytes } from "./api.js";
+import CoreEvents from "./CoreEvents.jsx";
 
 export default function CorePage() {
   const [data, setData] = useState(null);
@@ -94,6 +95,7 @@ export default function CorePage() {
         <button disabled={disabled || !m.installed} onClick={() => change(m.id)}>Attiva esclusivamente</button>
       </article>)}
     </div>
+    <CoreEvents />
     <p>Il pilota non crea container e non rileva automaticamente le attività applicative in corso.</p>
   </section>;
 }

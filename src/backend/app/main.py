@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import access, accounts, backup, desired, login_history, stats, tailscale, host_status
-from .core import orchestrator
+from .core import events, orchestrator
 from .core.registry import RETIRED_GROUPS
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
@@ -44,6 +44,7 @@ app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
 app.include_router(orchestrator.router)
+app.include_router(events.router)
 
 
 @app.exception_handler(RequestValidationError)

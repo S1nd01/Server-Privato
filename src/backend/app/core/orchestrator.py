@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, StrictBool
 from .. import backup, desired
 from ..auth import require_admin
 from ..dockerutil import get_client
-from . import resources
+from . import events, resources
 from .registry import MANAGED_GROUPS, MANAGED_NAMES, MODULES, RETIRED_GROUPS, RETIRED_NAMES, UNMANAGED_GROUPS
 
 router = APIRouter(prefix="/api/core", tags=["core"], dependencies=[Depends(require_admin)])
@@ -60,11 +60,21 @@ def write_job(job):
             os.unlink(tmp)
 
 
+def record_event(job):
+    try:
+        events.record_transition(job)
+    except Exception:
+        # L'audit non deve cambiare il risultato Docker già registrato.
+        LOG.exception("Evento della transizione non registrato")
+
+
 def recover():
     if enabled():
         job = read_job()
         if job and job["state"] == "running":
-            write_job({**job, "state": "interrupted", "error": "Core riavviato: verificare lo stato reale prima di riprovare."})
+            interrupted = {**job, "state": "interrupted", "error": "Core riavviato: verificare lo stato reale prima di riprovare."}
+            write_job(interrupted)
+            record_event(interrupted)
 
 
 def inventory(client):
@@ -194,7 +204,9 @@ def run_transition(job):
         job = {**job, "state": "failed", "error": "Transizione interrotta. Verifica lo stato reale dei container e i log del backend."}
     finally:
         try:
-            write_job({**job, "finished_at": time.time()})
+            finished = {**job, "finished_at": time.time()}
+            write_job(finished)
+            record_event(finished)
         finally:
             LOCK.release()
 

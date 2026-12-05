@@ -46,6 +46,7 @@ def docker(monkeypatch, tmp_path):
     monkeypatch.setattr(core.backup, "_current_job", lambda c: None)
     monkeypatch.setattr(desired, "FILE", tmp_path / "stopped.txt")
     monkeypatch.setattr(core, "STATE", tmp_path / "transition.json")
+    monkeypatch.setattr(core.events, "DB", tmp_path / "events.sqlite3")
     return client, containers, calls
 
 
@@ -196,6 +197,9 @@ def test_admin_api_preview_switch_and_guards(docker, monkeypatch):
     assert status["active"] == ["download"]
     assert status["last_job"]["state"] == "completed"
     assert not status["busy"]
+    history = api.get("/api/core/events").json()
+    assert history["events"][0]["topic"] == "core.transition.completed"
+    assert history["events"][0]["payload"]["target"] == "download"
 
 
 def test_admission_after_stop_before_start(docker, monkeypatch):

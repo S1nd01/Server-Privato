@@ -45,7 +45,7 @@ I controlli Docker non garantiscono la disponibilità applicativa in assenza di 
 Il lock assume un solo processo backend; non eseguire aggiornamenti/azioni esterne
 durante una transizione. Il Core usa il progetto Compose homeserver.
 Non sono ancora presenti Download Center personale, Navidrome, VPN autonoma,
-Event Bus, trasferimento file tra moduli o budget dinamici di risorse.
+trasferimento effettivo di file tra moduli o budget dinamici di risorse.
 
 Per tornare alle azioni tradizionali: attendere la fine della transizione,
 impostare CORE_EXCLUSIVE_ENABLED=0 e ricreare backend/frontend. Questo non
@@ -113,3 +113,35 @@ riavvio automatico. I file, le librerie, i database, i vecchi profili Compose e
 le rotte Tailscale legacy restano intatti per un eventuale recupero: non usare
 i profili plex/romm, e non riavviare quei container da CLI/Portainer. Le rotte
 legacy non rendono raggiungibile un container fermo. Nessuna cancellazione.
+
+## Event Bus (fase 3)
+
+La coda vive in data/panel/core-events.sqlite3, in SQLite con transazioni
+BEGIN IMMEDIATE. Non richiede Redis, un broker o nuove porte. Il pannello
+visualizza conteggi e ultimi eventi. Le commutazioni completed/failed/interrupted
+registrano un evento di audit; se la registrazione fallisce il risultato Docker
+resta valido e si registra l'errore nei log. La scrittura del job JSON e del
+registro SQLite non è una singola transazione atomica.
+
+Contratto del pilota (tutte le rotte admin; non ancora credenziali dei moduli):
+- GET /api/core/events?limit=30 — storico, capacità e conteggi;
+- POST /api/core/events/handoff — event_id UUID, artifact_id UUID, destination
+  files/media/music. Origine fissa download, topic artifact.ready.
+- POST /api/core/events/claim/{destination} — restituisce un messaggio o null;
+- POST /api/core/events/receipt/{destination} — event_id, lease_token UUID e
+  outcome ack/retry. Una consegna vale 120 secondi; scaduta, torna in coda.
+  Dopo cinque tentativi falliti/scaduti il messaggio resta failed.
+
+L'ID evento è la chiave di idempotenza: un invio duplicato identico non crea
+nuovi lavori; stesso ID con contenuto diverso viene rifiutato.
+Le consegne sono almeno una volta, non esattamente una volta: il futuro
+destinatario deve deduplicare l'event_id prima dei propri effetti.
+Il token di consegna è visibile soltanto nella risposta claim, non nello storico.
+La capacità è 10000 righe; al limite il bus rifiuta nuovi eventi senza cancellare
+messaggi pendenti. Archiviazione/pruning e rinnovo lease non sono ancora previsti.
+Il file SQLite ricade nel backup panel già esistente; per una copia coerente
+verificata fermare il backend o usare il backup SQLite, non copiare il file
+durante scritture. Il bus non trasferisce dati, non apre percorsi, non scarica
+file e non avvia moduli. music è solo un destinatario riservato.
+L'ID artefatto verrà risolto dal futuro Storage Manager; oggi il contratto è
+utilizzabile per prove manuali e adapter interni, non ancora per import reali.
