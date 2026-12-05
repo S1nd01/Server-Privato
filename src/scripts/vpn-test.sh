@@ -19,9 +19,11 @@ case "${1:-}" in "") ;; --kill-switch) kill_test=1 ;; *) die "Uso: $0 [--kill-sw
 
 # Il vecchio test distruttivo non è compatibile con le transizioni esclusive.
 if [ "$kill_test" = 1 ] && { [ "${CORE_EXCLUSIVE_ENABLED:-0}" = 1 ] ||
-    grep -qx 'CORE_EXCLUSIVE_ENABLED=1' .env 2>/dev/null ||
-    [ "$(docker exec hs_backend printenv CORE_EXCLUSIVE_ENABLED 2>/dev/null)" = 1 ]; }; then
-  die "Core esclusivo: test kill switch legacy disabilitato. Non arrestare Gluetun con torrent attivi."
+    [ "${CORE_REQUIRE_DOWNLOAD_VPN:-0}" = 1 ] ||
+    grep -qxE '(CORE_EXCLUSIVE_ENABLED|CORE_REQUIRE_DOWNLOAD_VPN)=1' .env 2>/dev/null ||
+    [ "$(docker exec hs_backend printenv CORE_EXCLUSIVE_ENABLED 2>/dev/null)" = 1 ] ||
+    [ "$(docker exec hs_backend printenv CORE_REQUIRE_DOWNLOAD_VPN 2>/dev/null)" = 1 ]; }; then
+  die "Core esclusivo o VPN obbligatoria: test kill switch legacy disabilitato. Non arrestare Gluetun con torrent attivi."
 fi
 
 myip() { curl -fsS -m 10 https://api.ipify.org 2>/dev/null || curl -fsS -m 10 https://ifconfig.me 2>/dev/null; }

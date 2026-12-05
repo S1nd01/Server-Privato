@@ -162,3 +162,14 @@ blocca la transizione; un errore dell'inventario blocca l'avvio.
 Non si modifica il Gate, non si rimuove il vecchio job e non si cambia
 la gestione dei backup. Il vecchio job può ancora richiedere manutenzione
 se si tenta di consultare i log o sostituirlo dal pannello Backup.
+
+
+### VPN API
+
+La VPN è una dipendenza del modulo Download e non un modulo autonomo.
+Lo stato viene esposto in sola lettura tramite `GET /api/vpn`, accessibile
+agli amministratori. La policy `CORE_REQUIRE_DOWNLOAD_VPN=1` impedisce
+l'avvio diretto di qBittorrent dal Core e l'aggiunta/avvio di torrent tramite
+Download Center quando il namespace di rete o il healthcheck non sono
+conformi. Non intercetta Docker CLI o WebUI esterne; non è un monitor
+continuo. Provisioning e test con il provider reale: [VPN](vpn.md).

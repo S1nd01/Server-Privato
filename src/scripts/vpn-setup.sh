@@ -58,6 +58,12 @@ esac
 conf="$1"
 [ -f "$conf" ] || die "File non trovato: $conf"
 [ -f "$VPN_FILE" ] || die "Manca $VPN_FILE nella cartella del progetto."
+if [ "$exclusive" = 1 ] || [ "$required" = 1 ]; then
+  active="$(docker ps --format '{{.Names}}')" || die "Impossibile verificare i container: nessuna modifica."
+  if grep -qxE 'gluetun|qbittorrent' <<<"$active"; then
+    die "Prima termina i download e seleziona Eco dal Core."
+  fi
+fi
 
 # lettura del file WireGuard: [Interface] e [Peer], chiavi in qualsiasi maiuscola/minuscola, spazi attorno al =
 section=""; priv=""; addr=""; pub=""; psk=""; endpoint=""; peers=0
