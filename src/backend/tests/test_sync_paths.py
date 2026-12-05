@@ -22,7 +22,13 @@ def project(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
-    docker.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> docker.calls\n")
+    docker.write_text("""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> docker.calls
+if [ "$*" = "compose config --format json" ]; then
+  value="$(sed -n 's/^CORE_EXCLUSIVE_ENABLED=//p' .env | head -n1)"
+  printf '{"services":{"backend":{"environment":{"CORE_EXCLUSIVE_ENABLED":"%s"}}}}\\n' "${value:-0}"
+fi
+""")
     docker.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "HS_VW_CRON": "0"}
     settings = {
@@ -91,3 +97,12 @@ def test_archivio_su_disco_rimovibile_assente_non_viene_creato(project, tmp_path
     assert result.returncode == 0, result.stderr
     assert f"RESTIC_REPO_DIR={repo}" in (checkout / ".env").read_text().splitlines()
     assert not disk.exists()
+
+
+def test_exclusive_blocks_legacy_start(project):
+    checkout, _, settings = project
+    settings["CORE_EXCLUSIVE_ENABLED"] = "1"
+    result = run(project, "start.sh", "frontend")
+    assert result.returncode != 0
+    assert "Core esclusivo" in result.stderr
+    assert "compose up" not in (checkout / "docker.calls").read_text()
