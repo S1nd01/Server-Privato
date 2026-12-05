@@ -51,3 +51,17 @@ Event Bus, trasferimento file tra moduli o budget dinamici di risorse.
 Per tornare alle azioni tradizionali: attendere la fine della transizione,
 impostare CORE_EXCLUSIVE_ENABLED=0 e ricreare backend/frontend. Questo non
 riaccende i servizi arrestati: riavviarli intenzionalmente dal pannello.
+
+## Resource Manager (fase 2)
+
+Il controllo di ammissione è abilitato di default nel container backend quando
+si usa il Core. Legge MemAvailable, spazio sul filesystem dati e temperatura
+CPU (se disponibile), più carico e alimentazione per il pannello. Dopo aver
+arrestato gli altri moduli, prima del primo avvio, richiede il budget del
+modulo più una riserva (512 MiB), almeno 20 GiB liberi e CPU sotto 85 °C.
+Se non passa, nessun altro modulo viene avviato: il server può restare in Eco.
+La mancanza di RAM o spazio misurabile blocca l'avvio; sensore termico
+assente genera un avviso nella valutazione. CORE_REQUIRE_AC=1 richiede AC nota.
+Le soglie sono configurabili nel .env. I budget sono prudenziali, da calibrare;
+non sono riservazioni hardware, limiti cgroup, né un rilevatore di attività.
+Non vengono applicati arresti termici automatici o per inattività.

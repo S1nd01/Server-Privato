@@ -34,6 +34,7 @@ class Container:
 
 @pytest.fixture
 def docker(monkeypatch, tmp_path):
+    monkeypatch.setenv("CORE_RESOURCE_GUARD", "0")
     calls = []
     containers = {n: Container(n, "exited", calls) for n in MANAGED_NAMES}
     def get(name):
@@ -195,3 +196,15 @@ def test_admin_api_preview_switch_and_guards(docker, monkeypatch):
     assert status["active"] == ["download"]
     assert status["last_job"]["state"] == "completed"
     assert not status["busy"]
+
+
+def test_admission_after_stop_before_start(docker, monkeypatch):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    def reject(target):
+        assert containers["jellyfin"].status == "exited"
+        raise HTTPException(409, "RAM")
+    monkeypatch.setattr(core.resources, "admit", reject)
+    with pytest.raises(HTTPException):
+        core.execute(client, "download")
+    assert calls == [("stop", "jellyfin")]

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, StrictBool
 from .. import backup, desired
 from ..auth import require_admin
 from ..dockerutil import get_client
+from . import resources
 from .registry import MANAGED_GROUPS, MODULES, UNMANAGED_GROUPS
 
 router = APIRouter(prefix="/api/core", tags=["core"], dependencies=[Depends(require_admin)])
@@ -158,6 +159,10 @@ def execute(client, target, expected_plan=None):
             raise RuntimeError("Un altro modulo è ancora attivo: avvio annullato")
         if rechecked["start"] != p["start"]:
             raise RuntimeError("L'inventario del modulo è cambiato durante l'arresto")
+        # Valutazione DOPO aver liberato le risorse degli altri moduli.
+        # Non è una garanzia contro OOM: non riserva RAM a livello kernel.
+        if any(containers[n].status in INACTIVE for n in p["start"]):
+            resources.admit(target)
         for name in p["start"]:
             c = containers[name]
             c.reload()
@@ -202,7 +207,8 @@ def status():
     active = [m["id"] for m in rows if m["active"]]
     return {"enabled": enabled(), "modules": rows, "active": active,
             "conflict": len(active) > 1, "busy": LOCK.locked(),
-            "unmanaged": sorted(UNMANAGED_GROUPS), "last_job": read_job()}
+            "unmanaged": sorted(UNMANAGED_GROUPS), "last_job": read_job(),
+            "resources": {"sample": resources.sample(), "policy": resources.policy()}}
 
 
 @router.get("/plan/{target}")

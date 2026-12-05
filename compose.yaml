@@ -61,6 +61,11 @@ services:
       TZ: ${TZ}
       PANEL_HOST_REBOOT: ${PANEL_HOST_REBOOT:-0}
       CORE_EXCLUSIVE_ENABLED: ${CORE_EXCLUSIVE_ENABLED:-0}
+      CORE_RESOURCE_GUARD: ${CORE_RESOURCE_GUARD:-1}
+      CORE_RESERVE_RAM_MIB: ${CORE_RESERVE_RAM_MIB:-512}
+      CORE_RESERVE_DISK_GIB: ${CORE_RESERVE_DISK_GIB:-20}
+      CORE_MAX_CPU_TEMP_C: ${CORE_MAX_CPU_TEMP_C:-85}
+      CORE_REQUIRE_AC: ${CORE_REQUIRE_AC:-0}
       API_TOKEN_HASH: ${API_TOKEN_HASH:-}
       API_TOKEN: ${API_TOKEN:-}   # vecchio metodo in chiaro, solo compatibilita'
       # Niente socket Docker montato: il backend parla con docker-gate, che lascia passare solo cio' che serve (docs/security.md)
