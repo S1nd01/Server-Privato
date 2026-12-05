@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
-from docker.errors import NotFound
+from docker.errors import APIError, NotFound
 
 from app.core import orchestrator as core
 from app.core.registry import MODULES, MANAGED_NAMES
@@ -41,9 +41,9 @@ def docker(monkeypatch, tmp_path):
         if name not in containers:
             raise NotFound(name)
         return containers[name]
-    client = SimpleNamespace(containers=SimpleNamespace(get=get))
+    client = SimpleNamespace(containers=SimpleNamespace(get=get),
+                             api=SimpleNamespace(containers=Mock(return_value=[])))
     monkeypatch.setattr(core.backup, "_archive_write_lock", nullcontext)
-    monkeypatch.setattr(core.backup, "_current_job", lambda c: None)
     monkeypatch.setattr(desired, "FILE", tmp_path / "stopped.txt")
     monkeypatch.setattr(core, "STATE", tmp_path / "transition.json")
     monkeypatch.setattr(core.events, "DB", tmp_path / "events.sqlite3")
@@ -96,7 +96,7 @@ def test_stop_failure_prevents_start(docker, monkeypatch):
 
 def test_backup_blocks_switch(docker, monkeypatch):
     client, containers, calls = docker
-    monkeypatch.setattr(core.backup, "_current_job", lambda c: {"status": "running"})
+    client.api.containers.return_value = [{"Names": ["/restic_job"], "State": "running"}]
     with pytest.raises(HTTPException):
         core.execute(client, "eco")
     assert not calls
@@ -256,3 +256,44 @@ def test_library_transitions_stop_old_bridge_before_engine(docker):
     assert calls[0] == ("stop","photos-bridge")
     assert calls.index(("start","jellyfin")) < calls.index(("start","media-bridge"))
     assert [m["id"] for m in result if m["active"]] == ["media"]
+
+
+@pytest.mark.parametrize("state", ["exited", "created"])
+def test_legacy_inactive_backup_does_not_block_eco(docker, state):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    client.api.containers.return_value = [
+        {"Names": ["/restic_job"], "State": state, "Labels": {}},
+        {"Names": ["/unrelated"], "State": "running"},
+    ]
+    # A legacy job may be inspectable by name but forbidden by ID.
+    # No inspection or mutation of this job is needed for a transition.
+    get = client.containers.get
+    def restricted(name):
+        if name == "restic_job":
+            raise APIError("Forbidden")
+        return get(name)
+    client.containers.get = restricted
+    assert not any(m["active"] for m in core.execute(client, "eco"))
+    assert calls == [("stop", "jellyfin")]
+
+
+@pytest.mark.parametrize("state", ["running", "paused", "restarting", "dead", "removing", None])
+def test_named_or_labelled_backup_in_unsafe_state_blocks(docker, state):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    client.api.containers.return_value = [
+        {"Names": ["/another-restic-job"], "Labels": {"hs.restic": "1"}, "State": state}
+    ]
+    with pytest.raises(HTTPException) as exc:
+        core.execute(client, "eco")
+    assert exc.value.status_code == 409 and not calls
+
+
+def test_backup_inventory_error_blocks(docker):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    client.api.containers.side_effect = APIError("Forbidden")
+    with pytest.raises(HTTPException) as exc:
+        core.execute(client, "eco")
+    assert exc.value.status_code == 503 and not calls

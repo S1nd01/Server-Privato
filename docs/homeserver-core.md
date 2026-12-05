@@ -149,3 +149,16 @@ utilizzabile per prove manuali e adapter interni, non ancora per import reali.
 ## Foto e Film e serie API
 
 [Foto e Film e serie](libraries.md) aggiunge pagine e bridge in sola lettura ai moduli Immich e Jellyfin/Seerr già presenti. I due bridge sono obbligatori nel rispettivo gruppo: passare per Eco e ripetere prepare per i gruppi già creati. Nessuna nuova porta. Le richieste Seerr verso il modulo download spento non sono ancora gestite tramite Event Bus.
+
+
+### Compatibilità con job Restic precedenti al Gate
+
+Il controllo di sicurezza dell'orchestratore usa il riepilogo Docker
+(`containers(all=True)`) mentre detiene il lock dell'archivio. Un vecchio
+`restic_job` fermo non impedisce più Eco o l'attivazione esclusiva se
+l'ispezione per ID è negata dal Gate. Qualunque container chiamato
+`restic_job` o etichettato `hs.restic` in stato diverso da created/exited
+blocca la transizione; un errore dell'inventario blocca l'avvio.
+Non si modifica il Gate, non si rimuove il vecchio job e non si cambia
+la gestione dei backup. Il vecchio job può ancora richiedere manutenzione
+se si tenta di consultare i log o sostituirlo dal pannello Backup.
