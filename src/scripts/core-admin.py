@@ -186,7 +186,11 @@ def local_archive_lock(cfg):
     import os
     import fcntl
     data = cfg["services"]["backend"]["environment"]["HOST_DATA_DIR"]
-    fd = os.open(Path(data) / "panel", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fd = os.open(Path(data) / "panel", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except PermissionError as exc:
+        # Keep the original exception type for callers that safely drop privileges.
+        raise PermissionError(exc.errno, "Lock panel protetto: usa sudo per il comando amministrativo, non cambiare i permessi", exc.filename) from exc
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return fd

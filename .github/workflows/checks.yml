@@ -66,3 +66,6 @@ jobs:
 
       - name: Restic reale attraverso API e Docker Gate
         run: python src/scripts/test-restic-ci.py
+
+      - name: Libreria software Copyparty reale
+        run: bash src/scripts/test-copyparty-ci.sh

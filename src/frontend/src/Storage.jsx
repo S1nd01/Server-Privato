@@ -22,7 +22,7 @@ export default function StoragePage() {
     try {
       await Promise.all([
         api("/storage").then(value => { setData(value); setError(""); }).catch(e => setError(e.message)),
-        api("/core/status").then(value => setFilesState(value.modules?.find(m => m.id === "files") || null)).catch(() => setFilesState(null))
+        api("/core").then(value => setFilesState(value.modules?.find(m => m.id === "files") || null)).catch(() => setFilesState(null))
       ]);
     }
     catch (e) { setError(e.message); }
