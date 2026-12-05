@@ -60,3 +60,5 @@ pannello non è un isolamento di filesystem da Radarr/Sonarr, che condividono
 già /media; non modificare la categoria da client esterni durante una richiesta.
 Le azioni sono serializzate nel Core e coordinate con le commutazioni, ma
 la WebUI esterna non partecipa al lock. Nessun arresto automatico per inattività.
+
+Il relay convalida anche il corpo form: aggiunta limitata al magnet canonico, categoria e percorso fissi; start/stop a un singolo hash; rimozione solo deleteFiles=false. La workflow download-center usa un motore qBittorrent effettivo in rete interna e un backend senza rete, con credenziali effimere e un hash sintetico.

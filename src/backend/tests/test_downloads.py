@@ -148,6 +148,10 @@ def test_relay_unix_socket_and_fixed_destination(tmp_path, monkeypatch):
         assert calls == [("/api/v2/app/version", "qbittorrent:8080")]
         assert d.exchange("GET", "app/preferences")[0] == 403
         assert d.exchange("POST", "torrents/setLocation", {"hashes": H})[0] == 403
+        assert d.exchange("POST", "torrents/delete", {"hashes": H, "deleteFiles": "true"})[0] == 403
+        assert d.exchange("POST", "torrents/start", {"hashes": "all"})[0] == 403
+        assert d.exchange("POST", "torrents/add", {"urls": "https://example.org/file"})[0] == 403
+        assert d.exchange("GET", "torrents/info?hashes=all")[0] == 403
         assert len(calls) == 1
     finally:
         for server in (unix, http):

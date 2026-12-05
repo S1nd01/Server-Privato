@@ -6,6 +6,7 @@ nessuna configurazione di URL/host dall'utente. Il backend conserva le credenzia
 import http.client
 from http.server import BaseHTTPRequestHandler
 import os
+import re
 from pathlib import Path
 import socketserver
 from urllib.parse import urlsplit, parse_qs
@@ -35,8 +36,31 @@ def permitted(method, target):
         args = parse_qs(parsed.query, strict_parsing=True, max_num_fields=2)
     except ValueError:
         return False
-    return (set(args) <= {"category", "hashes"}
-            and all(len(v) == 1 and len(v[0]) <= 128 for v in args.values()))
+    return (args == {"category": ["hs-personal"]}
+            or (set(args) == {"hashes"} and len(args["hashes"]) == 1
+                and re.fullmatch(r"[0-9a-f]{40}", args["hashes"][0]) is not None))
+
+
+def permitted_form(target, body):
+    """Seconda barriera: niente download URL, selettori globali o deleteFiles=true."""
+    try:
+        fields = parse_qs(body.decode("ascii"), strict_parsing=True,
+                          keep_blank_values=True, max_num_fields=12)
+        if any(len(v) != 1 for v in fields.values()):
+            return False
+        args = {k: v[0] for k, v in fields.items()}
+    except (ValueError, UnicodeError, AttributeError):
+        return False
+    if target == "/api/v2/auth/login":
+        return set(args) == {"username", "password"} and all(0 < len(v) <= 512 for v in args.values())
+    if target == "/api/v2/torrents/add":
+        expected = {"category": "hs-personal", "savepath": "/media/downloads/hs-personal",
+                    "autoTMM": "false", "stopped": "true", "paused": "true", "useDownloadPath": "false"}
+        uri = args.pop("urls", "")
+        return args == expected and re.fullmatch(r"magnet:\?xt=urn:btih:[0-9a-f]{40}", uri) is not None
+    if target == "/api/v2/torrents/delete":
+        return args.pop("deleteFiles", None) == "false" and set(args) == {"hashes"} and re.fullmatch(r"[0-9a-f]{40}", args["hashes"]) is not None
+    return set(args) == {"hashes"} and re.fullmatch(r"[0-9a-f]{40}", args["hashes"]) is not None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,6 +95,9 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(size) if size else None
             if size and len(body) != size:
                 raise ValueError()
+            if self.command == "POST" and not permitted_form(self.path, body):
+                self.send_error(403)
+                return
         except (ValueError, OSError):
             self.send_error(400)
             return
