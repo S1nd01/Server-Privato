@@ -537,6 +537,8 @@ if cfg_vpn:
         check(gl.get("secrets") and "wireguard_private_key" in str(gl["secrets"]) and cfg_vpn.get("secrets", {}).get("wireguard_private_key"), "la chiave WireGuard deve arrivare come segreto (file), non come variabile")
         genv = gl.get("environment") or {}
         check(not any("PRIVATE_KEY" in k and not k.endswith("_SECRETFILE") for k in genv), "gluetun: la chiave privata non deve stare nelle variabili d'ambiente (si vedrebbe con docker inspect)")
+        check(genv.get("FIREWALL") == "on", "gluetun: firewall esplicitamente abilitato")
+        check(gl.get("restart") == "no" and qb.get("restart") == "no", "VPN: restart=no per rispettare il Core")
         check(genv.get("VPN_TYPE") == "wireguard" and genv.get("VPN_SERVICE_PROVIDER") == "custom", "gluetun: VPN_TYPE=wireguard e VPN_SERVICE_PROVIDER=custom (valgono per qualsiasi provider)")
         check("autoheal=true" not in (gl.get("labels") or {}).values() and "autoheal" not in (gl.get("labels") or {}),
               "gluetun non deve avere l'etichetta autoheal: un riavvio esterno lascerebbe qBittorrent senza rete")

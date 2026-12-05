@@ -12,7 +12,57 @@ Prowlarr, FlareSolverr, Radarr, Sonarr e tutto il resto **non** passano dalla VP
 - `/dev/net/tun` sul computer (c'è sul Raspberry).
 - **Il file non deve contenere una `PresharedKey`**: questa versione non la gestisce (lo script si ferma e lo dice).
 
-## Attivare
+## Attivare con HomeServer Core esclusivo
+
+1. Termina ogni attività applicativa e seleziona **Eco**; verifica che sia completata.
+2. Genera un file WireGuard dal provider (non incollarlo in chat e non metterlo nel repository).
+3. Esegui i seguenti comandi come utente Docker, non root:
+
+```bash
+./src/scripts/vpn-setup.sh /percorso/wg0.conf
+docker compose config -q
+docker compose up -d --build backend frontend
+python3 src/scripts/core-admin.py prepare-vpn          # anteprima
+python3 src/scripts/core-admin.py prepare-vpn --apply
+python3 src/scripts/core-admin.py prepare download --apply
+```
+
+Lo script imposta `CORE_REQUIRE_DOWNLOAD_VPN=1` in modalità esclusiva.
+Il comando locale prepare-vpn rifiuta moduli attivi, ricrea **solo** Gluetun
+e qBittorrent senza avviarli e verifica il riferimento al nuovo ID della
+rete; mantiene i bind di configurazione e media. Non usare durante una
+transizione, non usare `docker compose down -v` né `up -d` globale.
+Se la predisposizione fallisce, mantieni Eco e la policy obbligatoria.
+
+Attiva Download dal Core. Gluetun deve essere healthy prima di qBittorrent.
+Il Download Center mostra lo stato tramite `GET /api/vpn` (solo admin).
+Con tutti i torrent fermi, esegui `./src/scripts/vpn-test.sh`:
+è un test locale che invia richieste a un servizio IP pubblico, sia
+dall'host sia da qBittorrent, solo dopo il controllo della topologia.
+Non pubblicare gli IP o i log contenenti dati sensibili. Non avviare
+torrent finché non hai verificato il tunnel.
+
+La policy è opzionale per installazioni esistenti senza VPN, ma il pannello
+mostra esplicitamente la connessione diretta. Se Gluetun esiste o qBittorrent
+usa il namespace di un altro container, una topologia incoerente viene
+rifiutata anche con policy opzionale. Impostando `CORE_REQUIRE_DOWNLOAD_VPN=1`
+prima di configurare un provider puoi impedire anche gli avvii diretti.
+La policy agisce sulle transizioni e sui comandi add/start del Download Center;
+non arresta automaticamente container già avviati e non intercetta azioni
+Docker, Portainer o WebUI esterne. Il firewall è la protezione a runtime.
+La verifica Docker non prova l'IP pubblico, i DNS, IPv6 o l'assenza di leak.
+Il test legacy --kill-switch è rifiutato in Core esclusivo: non spegnere
+Gluetun mentre qBittorrent può scaricare. Un test controllato del tunnel
+richiede il provider reale e nessun torrent in corso; non è automatizzato
+da questa versione.
+
+Per mantenere l'esclusività Gluetun e qBittorrent usano restart=no.
+Per aggiornare il provider o rigenerare la configurazione ripeti la
+procedura da Eco. La disattivazione legacy viene rifiutata in modalità
+esclusiva/obbligatoria; una migrazione a traffico diretto richiede una
+procedura esplicita, non viene fatta automaticamente.
+
+## Attivare (solo modalità legacy, non Core esclusivo)
 
 ```bash
 ./src/scripts/vpn-setup.sh /percorso/wg0.conf      # legge il file e scrive tutto nel .env
@@ -31,7 +81,7 @@ Disattivare: `./src/scripts/vpn-setup.sh --disattiva` e poi `docker compose up -
 
 - Il web di qBittorrent è sempre su `127.0.0.1:8080` e da Tailscale come prima; la porta ora la pubblica gluetun.
 - **Riavvii:** qBittorrent usa la rete di gluetun: se gluetun viene riavviato da solo (per esempio `docker restart gluetun`), qBittorrent resta attaccato a una rete che non esiste più finché non lo riavvii. Dal pannello (scheda «Download automatici») o con `docker compose up -d` i due partono nell'ordine giusto; compose li riavvia insieme (`restart: true`). Per questo gluetun **non** ha l'etichetta Autoheal.
-- All'avvio del computer i due container possono partire in ordine sparso: qBittorrent riprova da solo fino a quando gluetun è su.
+- I due container VPN hanno `restart: "no"`: non si avviano automaticamente dopo il riavvio del computer; usa la transizione Core (o l'avvio mirato in modalità legacy).
 - Il pannello ordina gluetun per primo all'avvio e per ultimo allo spegnimento, e lo ignora se la VPN non è attiva.
 
 ## Porta inoltrata e seeding

@@ -53,3 +53,46 @@ def test_dry_run_no_mutation(monkeypatch, capsys):
 def test_essential_only():
     model = cfg(**{n: {} for n in admin.ESSENTIAL}, copyparty={})
     assert admin.essential_services(model) == list(admin.ESSENTIAL)
+
+
+def vpn_config():
+    return cfg(backend={"environment": {"CORE_EXCLUSIVE_ENABLED": "1", "CORE_REQUIRE_DOWNLOAD_VPN": "1"}},
+               gluetun={"restart": "no", "environment": {"FIREWALL": "on", "VPN_TYPE": "wireguard",
+                                                        "FIREWALL_OUTBOUND_SUBNETS": "10.89.14.0/27"}},
+               qbittorrent={"restart": "no", "network_mode": "service:gluetun"})
+
+
+def test_prepare_vpn_dry_run_and_reject_active(monkeypatch, capsys):
+    monkeypatch.setattr(admin, "inspect_known", lambda *args: {})
+    monkeypatch.setattr(admin, "run", lambda *a, **k: pytest.fail("mutation"))
+    admin.prepare_vpn(vpn_config(), False)
+    assert "create --force-recreate gluetun qbittorrent" in capsys.readouterr().out
+    monkeypatch.setattr(admin, "inspect_known", lambda *args: {"jellyfin": {"status": "running"}})
+    with pytest.raises(RuntimeError, match="Prima arrestare"):
+        admin.prepare_vpn(vpn_config(), True)
+
+
+def test_prepare_vpn_rejects_direct_and_policy_off():
+    model = vpn_config()
+    model["services"]["qbittorrent"]["network_mode"] = "bridge"
+    with pytest.raises(RuntimeError, match="non conforme"):
+        admin.vpn_services(model)
+    model = vpn_config()
+    model["services"]["backend"]["environment"]["CORE_REQUIRE_DOWNLOAD_VPN"] = "0"
+    with pytest.raises(RuntimeError, match="CORE_REQUIRE_DOWNLOAD_VPN"):
+        admin.vpn_services(model)
+
+
+def test_prepare_vpn_checks_new_id(monkeypatch):
+    rows = {"gluetun": {"status": "created", "restart": "no", "id": "new-g"},
+            "qbittorrent": {"status": "created", "restart": "no", "id": "new-q"}}
+    monkeypatch.setattr(admin, "inspect_known", lambda *args: rows)
+    commands = []
+    def run(args, capture=False):
+        commands.append(args)
+        return "container:old-g"
+    monkeypatch.setattr(admin, "run", run)
+    with pytest.raises(RuntimeError, match="non condivide"):
+        admin.prepare_vpn(vpn_config(), True)
+    assert commands[0][-3:] == ["--force-recreate", "gluetun", "qbittorrent"]
+    assert all("up" not in cmd for cmd in commands)

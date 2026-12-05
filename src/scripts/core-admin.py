@@ -137,9 +137,53 @@ def prepare_music_paths(cfg):
             raise RuntimeError(f"Permessi da verificare: {path}")
 
 
+def vpn_services(cfg):
+    services = cfg["services"]
+    names = by_name(cfg)
+    if not {"gluetun", "qbittorrent"} <= names.keys():
+        raise RuntimeError("VPN non configurata: esegui vpn-setup.sh con il file WireGuard.")
+    gl, qb = names["gluetun"], names["qbittorrent"]
+    selected = [gl, qb]
+    validate_closure(cfg, selected)
+    g, q = services[gl], services[qb]
+    env = services.get("backend", {}).get("environment", {})
+    if str(env.get("CORE_EXCLUSIVE_ENABLED", "0")) != "1" or str(env.get("CORE_REQUIRE_DOWNLOAD_VPN", "0")) != "1":
+        raise RuntimeError("Abilita Core esclusivo e CORE_REQUIRE_DOWNLOAD_VPN=1 nel .env.")
+    if (q.get("network_mode") != "service:" + gl or q.get("networks") or q.get("ports")
+            or g.get("environment", {}).get("FIREWALL") != "on"
+            or g.get("environment", {}).get("VPN_TYPE") != "wireguard"
+            or g.get("environment", {}).get("FIREWALL_OUTBOUND_SUBNETS") != "10.89.14.0/27"
+            or any(services[key].get("restart") != "no" for key in selected)):
+        raise RuntimeError("Configurazione VPN non conforme alla variante Core.")
+    return selected
+
+
+def prepare_vpn(cfg, apply):
+    """Migrazione da rete diretta: solo container fermi, nessun avvio o -v."""
+    selected = vpn_services(cfg)
+    names = ("gluetun", "qbittorrent")
+    managed = MANAGED_NAMES | set(RETIRED_NAMES)
+    require_inactive(inspect_known(cfg, managed))
+    command = COMPOSE + ["create", "--force-recreate"] + selected
+    print(shlex.join(command))
+    print("Ricrea solo Gluetun e qBittorrent, conserva i mount, non avvia nulla.")
+    if not apply:
+        return
+    # Verifica di nuovo dopo il tempo trascorso nella pianificazione.
+    require_inactive(inspect_known(cfg, managed))
+    run(command)
+    final = inspect_known(cfg, managed)
+    require_inactive(final)
+    if not set(names) <= final.keys() or any(final[name]["restart"] != "no" for name in names):
+        raise RuntimeError("Predisposizione VPN incompleta o politica restart non conforme.")
+    mode = run(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", final["qbittorrent"]["id"]], capture=True).strip()
+    if mode != "container:" + final["gluetun"]["id"]:
+        raise RuntimeError("qBittorrent non condivide la rete del nuovo Gluetun.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "start-core", "boot-policy"])
+    parser.add_argument("action", choices=["prepare", "prepare-vpn", "start-core", "boot-policy"])
     parser.add_argument("module", nargs="?", choices=sorted(MODULES))
     parser.add_argument("--apply", action="store_true", help="esegue il piano")
     args = parser.parse_args()
@@ -167,6 +211,8 @@ def main():
                 require_inactive(final)
                 if set(final) != set(names) or any(row["restart"] != "no" for row in final.values()):
                     raise RuntimeError("Politica di riavvio non confermata.")
+        elif args.action == "prepare-vpn":
+            prepare_vpn(cfg, args.apply)
         elif args.action == "boot-policy":
             rows = inspect_known(cfg, MANAGED_NAMES | set(RETIRED_NAMES))
             require_inactive(rows)

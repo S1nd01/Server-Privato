@@ -411,6 +411,13 @@ def test_reale_core_legacy_restic_job_non_blocca_eco(real, tmp_path, monkeypatch
         service.reload()
         assert service.status == "running"
         legacy.stop(timeout=1)
+        legacy.wait(timeout=10)
+        # Docker list may lag behind wait/inspect briefly.
+        for _ in range(50):
+            if any(row.get("State") == "exited" and "/restic_job" in row.get("Names", [])
+                   for row in client.api.containers(all=True)):
+                break
+            time.sleep(0.1)
         core.execute(client, "eco")
         service.reload()
         assert service.status == "exited"
