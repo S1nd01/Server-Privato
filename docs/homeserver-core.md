@@ -1,0 +1,53 @@
+# HomeServer Core v3 — primo pilota Linux
+
+Il Core è il backend FastAPI già esistente, non una seconda piattaforma. Nessun Proxmox,
+Kubernetes o nuovo socket Docker. La pagina Moduli legge l'inventario dei gruppi registrati.
+La policy esclusiva è disabilitata di default e non altera i servizi al primo avvio.
+
+## Prova controllata
+
+1. Conservare una copia di .env e dei dati, verificare backup e accesso locale.
+2. Aggiornare solo backend e frontend con `docker compose up -d --build backend frontend`.
+3. Aprire Moduli come amministratore: consultare l'inventario in sola lettura.
+4. Terminare le attività in corso, impostare CORE_EXCLUSIVE_ENABLED=1 nel .env
+   e ricreare solo backend e frontend. La commutazione richiede conferma esplicita.
+5. Selezionare Eco o un modulo. La pagina mostra il piano e poi lo stato della transizione.
+   Si arrestano prima gli altri gruppi in ordine inverso; si avvia il gruppo richiesto
+   nell'ordine delle dipendenze e si attende il controllo di salute Docker dove presente.
+
+Un modulo è un insieme di container, non un singolo processo. I gruppi non inclusi
+(DNS, Tailscale, Vaultwarden, Syncthing, monitoraggio, manutenzione, ecc.) non vengono
+arrestati dal Core. Immich include il riconoscimento, per ora. Gluetun rimane una
+dipendenza opzionale del gruppo download, non un modulo indipendente. Non si aggiungono
+reti o porte. I moduli opzionali non ancora creati sono indicati come da predisporre.
+L'API non crea, rimuove o riconfigura container.
+
+## Contratto API
+
+- GET /api/core: inventario, conflitti, ultimo lavoro
+- GET /api/core/plan/{target}: piano senza effetti (target = id modulo oppure eco)
+- POST /api/core/switch/{target}: 202 con conferma booleana true; un lavoro alla volta
+- Tutte le rotte richiedono l'amministratore, ereditano l'autenticazione e le protezioni del pannello.
+- In modalità esclusiva le vecchie azioni sui moduli e le vecchie modalità sono bloccate.
+- Stato del lavoro in data/panel/core-transition.json; stopped.txt conserva gli arresti intenzionali.
+  Dopo un crash un lavoro pendente viene marcato interrotto, non riprodotto.
+- Un backup in corso blocca la transizione; l'arresto dei container è ordinato,
+  ma questo pilota non rileva download, streaming o altre attività applicative.
+  Non è un sistema transazionale: in caso di errore si arresta la sequenza,
+  senza riavviare automaticamente altri moduli. Controllare inventario e log.
+
+## Limiti e prossime fasi
+
+L'esclusività vale per le azioni del Core, non per Docker CLI, Portainer,
+Autoheal o aggiornamenti Compose. Un up generale può riaccendere i servizi:
+usare solo aggiornamenti mirati durante la prova. Non c'è ancora una policy
+di boot a moduli spenti, un rilevatore di attività o uno scheduler persistente.
+I controlli Docker non garantiscono la disponibilità applicativa in assenza di healthcheck.
+Il lock assume un solo processo backend; non eseguire aggiornamenti/azioni esterne
+durante una transizione. Il Core usa il progetto Compose homeserver.
+Non sono ancora presenti Download Center personale, Navidrome, VPN autonoma,
+Event Bus, trasferimento file tra moduli o budget dinamici di risorse.
+
+Per tornare alle azioni tradizionali: attendere la fine della transizione,
+impostare CORE_EXCLUSIVE_ENABLED=0 e ricreare backend/frontend. Questo non
+riaccende i servizi arrestati: riavviarli intenzionalmente dal pannello.

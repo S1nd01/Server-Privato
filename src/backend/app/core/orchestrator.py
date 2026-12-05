@@ -1,0 +1,227 @@
+"""Pilota esclusivo: una transizione esplicita, senza creazione o rimozione di container."""
+import json
+import logging
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import uuid
+
+from docker.errors import DockerException, NotFound
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, StrictBool
+
+from .. import backup, desired
+from ..auth import require_admin
+from ..dockerutil import get_client
+from .registry import MANAGED_GROUPS, MODULES, UNMANAGED_GROUPS
+
+router = APIRouter(prefix="/api/core", tags=["core"], dependencies=[Depends(require_admin)])
+LOG = logging.getLogger(__name__)
+STATE = Path("/data/panel/core-transition.json")
+LOCK = threading.Lock()
+# Un solo processo uvicorn (Dockerfile attuale). Il lock protegge le transizioni via API,
+# non i comandi Docker esterni. Nessun replay automatico dopo un crash.
+ACTIVE = {"running", "restarting", "paused", "removing"}
+INACTIVE = {"created", "exited"}
+
+
+def enabled():
+    return os.environ.get("CORE_EXCLUSIVE_ENABLED") == "1"
+
+
+def guard_legacy(sid=None):
+    if enabled() and (sid is None or sid in MANAGED_GROUPS):
+        raise HTTPException(409, "Modalità esclusiva: usa la pagina Moduli del Core.")
+
+
+def read_job():
+    try:
+        return json.loads(STATE.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def write_job(job):
+    fd, tmp = tempfile.mkstemp(prefix=".core-", dir=STATE.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(job, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, STATE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def recover():
+    if enabled():
+        job = read_job()
+        if job and job["state"] == "running":
+            write_job({**job, "state": "interrupted", "error": "Core riavviato: verificare lo stato reale prima di riprovare."})
+
+
+def inventory(client):
+    result = {}
+    for module in MODULES.values():
+        for name in module.containers:
+            try:
+                c = client.containers.get(name)
+            except NotFound:
+                continue
+            if c.labels.get("com.docker.compose.project") != os.environ.get("CORE_COMPOSE_PROJECT", "homeserver"):
+                raise HTTPException(409, f"Container {name} non appartenente al progetto atteso.")
+            result[name] = c
+    return result
+
+
+def describe(containers):
+    rows = []
+    for sid, module in MODULES.items():
+        states = {name: containers[name].status if name in containers else "not_created"
+                  for name in module.containers}
+        required = set(module.containers) - module.optional
+        present = [v for k, v in states.items() if k not in module.optional or k in containers]
+        rows.append({"id": sid, "name": module.name, "containers": states,
+                     "installed": required <= containers.keys(),
+                     "active": any(v not in INACTIVE for v in present if v != "not_created"),
+                     "running": bool(present) and all(v == "running" for v in present)})
+    return rows
+
+
+def plan(containers, target):
+    if target != "eco" and target not in MODULES:
+        raise HTTPException(404, "Modulo sconosciuto")
+    if target != "eco":
+        m = MODULES[target]
+        missing = [n for n in m.containers if n not in containers and n not in m.optional]
+        if missing:
+            raise HTTPException(409, "Modulo non predisposto: " + ", ".join(missing))
+    stop = [n for sid, m in MODULES.items() if sid != target
+            for n in reversed(m.containers) if n in containers]
+    start = [] if target == "eco" else [n for n in MODULES[target].containers if n in containers]
+    # Stato sconosciuto, dead o in rimozione: non fare ipotesi e non avviare altri moduli.
+    for name in stop + start:
+        if containers[name].status not in INACTIVE | {"running", "restarting"}:
+            raise HTTPException(409, f"Stato non gestibile di {name}: {containers[name].status}")
+    return {"target": target, "stop": [n for n in stop if containers[n].status not in INACTIVE],
+            "keep_stopped": stop, "start": start}
+
+
+def remember(name, action):
+    desired.record([name], action)
+    if (name in desired.read()) != (action == "stop"):
+        raise RuntimeError(f"Stato persistente non salvato per {name}")
+
+
+def wait_running(container, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        container.reload()
+        health = container.attrs.get("State", {}).get("Health", {}).get("Status")
+        if container.status == "running" and health in (None, "healthy"):
+            return
+        if container.status in {"dead", "exited", "removing"} or health == "unhealthy" or time.monotonic() >= deadline:
+            raise RuntimeError(f"{container.name}: avvio o controllo di salute non riuscito")
+        time.sleep(1)
+
+
+def execute(client, target):
+    """Preflight completo, arresto in ordine inverso e verifica prima dell'avvio.
+    Un errore interrompe la sequenza; non si riavviano automaticamente altri moduli.
+    """
+    with backup._archive_write_lock():
+        job = backup._current_job(client)
+        if job and job["status"] not in INACTIVE:
+            raise HTTPException(409, "Backup in corso o non in stato sicuro")
+        containers = inventory(client)
+        p = plan(containers, target)
+        for name in p["keep_stopped"]:
+            c = containers[name]
+            c.reload()
+            if c.status not in INACTIVE:
+                c.stop(timeout=30)
+                c.reload()
+            if c.status not in INACTIVE:
+                raise RuntimeError(f"{name}: arresto non confermato")
+            remember(name, "stop")
+        # Verifica di nuovo anche i container eventualmente comparsi durante l'arresto.
+        containers = inventory(client)
+        if plan(containers, target)["stop"]:
+            raise RuntimeError("Un altro modulo è ancora attivo: avvio annullato")
+        for name in p["start"]:
+            c = containers[name]
+            c.reload()
+            if c.status in INACTIVE:
+                c.start()
+            wait_running(c)
+            remember(name, "start")
+        result = describe(inventory(client))
+        active = [m["id"] for m in result if m["active"]]
+        if active != ([] if target == "eco" else [target]):
+            raise RuntimeError("Stato finale non esclusivo: controllare i moduli")
+        return result
+
+
+def run_transition(job):
+    try:
+        execute(get_client(), job["target"])
+        job = {**job, "state": "completed"}
+    except HTTPException as exc:
+        job = {**job, "state": "failed", "error": str(exc.detail)}
+    except backup.Busy:
+        job = {**job, "state": "failed", "error": "Archivio di backup occupato"}
+    except Exception:
+        LOG.exception("Transizione Core non riuscita")
+        job = {**job, "state": "failed", "error": "Transizione interrotta. Verifica lo stato reale dei container e i log del backend."}
+    finally:
+        try:
+            write_job({**job, "finished_at": time.time()})
+        finally:
+            LOCK.release()
+
+
+def current_inventory():
+    try:
+        return inventory(get_client())
+    except DockerException as exc:
+        raise HTTPException(503, "Inventario Docker non disponibile") from exc
+
+
+@router.get("")
+def status():
+    rows = describe(current_inventory())
+    active = [m["id"] for m in rows if m["active"]]
+    return {"enabled": enabled(), "modules": rows, "active": active,
+            "conflict": len(active) > 1, "busy": LOCK.locked(),
+            "unmanaged": sorted(UNMANAGED_GROUPS), "last_job": read_job()}
+
+
+@router.get("/plan/{target}")
+def preview(target: str):
+    return plan(current_inventory(), target)
+
+
+class Confirmation(BaseModel):
+    confirm: StrictBool = False
+
+
+@router.post("/switch/{target}", status_code=202)
+def switch(target: str, body: Confirmation, background: BackgroundTasks):
+    if not enabled():
+        raise HTTPException(409, "Pilota esclusivo disabilitato")
+    if not body.confirm:
+        raise HTTPException(409, "Conferma esplicita necessaria: controlla prima le attività in corso")
+    if not LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Transizione già in corso")
+    try:
+        plan(current_inventory(), target)
+        job = {"id": uuid.uuid4().hex, "target": target, "state": "running", "started_at": time.time()}
+        write_job(job)
+        background.add_task(run_transition, job)
+        return job
+    except BaseException:
+        LOCK.release()
+        raise

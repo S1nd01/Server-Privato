@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import access, accounts, backup, desired, login_history, stats, tailscale, host_status
+from .core import orchestrator
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
@@ -28,6 +29,7 @@ async def lifespan(_app: FastAPI):
     # Le funzioni sincrone girano in un pool di thread (40 di serie). Il client Docker condiviso ha 16 connessioni
     # (dockerutil.py): piu' thread di cosi' resterebbero solo in coda sulla stessa connessione.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 16
+    orchestrator.recover()
     yield
 
 
@@ -40,6 +42,7 @@ app = FastAPI(
 app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
+app.include_router(orchestrator.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -219,6 +222,7 @@ def get_service(sid: str):
 
 def _act(sid: str, action: str, container: str | None = None):
     _get_or_404(sid)
+    orchestrator.guard_legacy(sid)
     meta = SERVICES[sid]
     if action != "start" and not meta.get("allow_stop", True):
         raise HTTPException(
@@ -338,6 +342,7 @@ def list_modes():
 def apply_mode(mid: str):
     """Accende o spegne in blocco i gruppi della modalita'. I container non ancora creati si saltano; gli altri si fermano
     (o si avviano) a 4 per volta, cosi' un gruppo grosso non aspetta i 10 secondi di arresto di ogni container uno dopo l'altro."""
+    orchestrator.guard_legacy()
     if mid not in MODES:
         raise HTTPException(404, f"Modalita' sconosciuta: {mid}")
     mode = MODES[mid]

@@ -1,0 +1,7 @@
+.core-page { display: grid; gap: 1rem; }
+.core-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
+.core-module { border: 1px solid currentColor; border-radius: 12px; padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.core-module h3 { margin-top: 0; }
+.core-module ul { font-size: .85rem; padding-left: 1.2rem; }
+.core-page button { justify-self: start; padding: .6rem .8rem; cursor: pointer; }
+.core-page button:disabled { opacity: .5; cursor: not-allowed; }
