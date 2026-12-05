@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import HostingReport from "./HostingReport.jsx";
+import HostingLive from "./HostingLive.jsx";
 import { analyzeHostingLinks, eligibleHttpLinks, MAX_INPUT, MAX_LINKS } from "./hosting-links.js";
 
 const kinds = {
@@ -37,7 +38,7 @@ export default function FileHostingManager({ onSelectHttp, onSelectTorrent }) {
   return <section className="core-page">
     <article className="core-module">
       <h3>File Hosting Manager</h3>
-      <p>Analisi locale dei collegamenti: nessuna richiesta ai siti, nessun invio al server. Compatibilità dei plugin e disponibilità dei file da verificare nella GUI nativa.</p>
+      <p>Analisi locale dei collegamenti. L'invio al motore avviene solo tramite la sezione collegamento MyJDownloader, dopo conferma esplicita. La compatibilità dei plugin non è deducibile dall'URL.</p>
       <label htmlFor="hosting-links">Collegamenti (uno per riga, massimo {MAX_LINKS})</label>
       <textarea id="hosting-links" rows={6} maxLength={MAX_INPUT} value={input}
         style={{width:"100%", boxSizing:"border-box", resize:"vertical"}}
@@ -61,8 +62,9 @@ export default function FileHostingManager({ onSelectHttp, onSelectTorrent }) {
       <button type="button" onClick={onSelectHttp}>Vai a JDownloader 2</button>{" "}
       <button type="button" onClick={onSelectTorrent}>Vai a qBittorrent</button></p>
       {feedback && <p role="status">{feedback}</p>}
-      <p>La coda, la compatibilità dei plugin e lo stato reale del download rimangono nella GUI del motore. Non vengono avviati moduli o trasferiti file automaticamente.</p>
+      <p>La GUI nativa resta disponibile. Il collegamento facoltativo sotto consente invio a LinkGrabber e lettura della coda. Non vengono avviati moduli o trasferiti file automaticamente.</p>
     </article>
+    <HostingLive links={httpLinks} authorized={authorized && !error && rows.every(r => r.kind !== 'invalid' && r.kind !== 'magnet')}/>
     <HostingReport/>
     <article className="core-module">
       <h3>Diagnostica LinkGrabber</h3>

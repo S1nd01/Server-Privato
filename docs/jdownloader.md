@@ -121,3 +121,52 @@ usare questo servizio per continuare a scaricare dalla GUI nativa.
 Test automatici con un client sintetico e dati fittizi, nessun accesso MyJDownloader
 in CI. Il primo collegamento reale richiede account e autorizzazione del proprietario.
 Documentazione API: https://my.jdownloader.org/developers/
+
+## File Hosting Manager V3 — collegamento facoltativo
+
+Alternativa al report manuale V2. Si usa il servizio autenticato MyJDownloader
+tramite client Python di terze parti myjdapi 1.1.11, dal backend sulla rete panel
+già esistente (nessuna nuova rete, porta, mount o privilegio). Non attivare l'API
+legacy. L'integrazione rimane disabilitata fino alla configurazione locale.
+Usare un account dedicato al solo JDownloader del HomeServer: l'account esterno
+ha capacità più ampie di quelle esposte dal pannello.
+
+1. Nella GUI nativa, collegare facoltativamente MyJDownloader, annotare il nome
+   esatto del dispositivo, disabilitare avvio automatico, auto-estrazione,
+   Event Scripter e regole Packagizer che possano avviare o spostare file.
+2. Aggiornare solo backend e frontend con `docker compose up -d --build --no-deps backend frontend`.
+   Non ricreare JDownloader o Tailscale. Nessun prepare se il modulo esiste.
+3. Con Download HTTP attivo: `docker exec -it hs_backend python -m app.core.jd_live`.
+   Confermare esplicitamente il servizio esterno, inserire credenziali, nome
+   dispositivo e domini HTTPS esatti autorizzati (es. releases.ubuntu.com).
+   La configurazione verifica un dispositivo univoco e ne fissa l'ID.
+   Il file data/panel/jd-live-credentials.json (0600) contiene credenziali in
+   chiaro sul filesystem protetto, incluso nel backup cifrato del pannello.
+   Non inviare il file in chat o Git. Per disabilitare: scollegare l'account
+   dalla GUI MyJDownloader, revocare le sessioni esterne e rimuovere soltanto
+   il file con `docker exec hs_backend rm -f /data/panel/jd-live-credentials.json`.
+   Le sessioni vengono aperte per richiesta e chiuse al termine; un errore
+   di chiusura non equivale a revoca garantita.
+4. In Download > File Hosting Manager incollare URL HTTPS di contenuti
+   autorizzati, confermare i diritti e inviare a LinkGrabber. Il motore
+   analizza in modo asincrono; il job ID conferma ricezione, non disponibilità.
+   Il pannello non richiede avvio, estrazione o deep decrypt. Avvio dei file
+   selezionati e autenticazioni restano nella GUI nativa. Le automazioni native
+   non sono controllate dal Core e devono essere disattivate come sopra.
+5. Il monitor aggiorna ogni 30 s quando la pagina è visibile, letture limitate
+   a 50 elementi per lista, cache 20 s, si ferma in caso di errore. Mostra
+   l'intera coda del dispositivo dedicato, non solo i link inviati dal pannello.
+
+API admin (autenticazione e protezione scritture esistenti):
+GET /api/jd/configuration, GET /api/jd/status, POST /api/jd/links.
+Lock Core, modulo esclusivo attivo, nessuna VPN obbligatoria; prima dell'invio
+controlla backup e riserva disco. Massimo 10 URL HTTPS per richiesta, domini
+esatti, niente credenziali in URL, IP letterali o porte non standard.
+La lista domini è una restrizione sugli URL iniziali, non un firewall:
+redirect, DNS e plugin dipendono da JDownloader; non autorizzare fonti non
+fidate. Non si aggiungono crawler, aggiramento di protezioni o accessi
+automatici a siti. Non esiste un controllo continuo del disco, non è un
+sistema di anonimato e il Core non avvia il download dalla V3.
+Il servizio esterno vede i dati necessari all'analisi e gestione dei link.
+CI: test con motore sintetico; nessuna credenziale reale. Collaudare con un
+piccolo file pubblico autorizzato (ad esempio SHA256SUMS del sito Ubuntu).
