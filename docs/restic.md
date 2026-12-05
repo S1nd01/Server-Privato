@@ -4,6 +4,43 @@ Salva Vaultwarden, le foto di Immich, la configurazione di Pi-hole, Jellyfin e d
 
 **Il backup parte solo quando l'amministratore lo avvia dal pannello** (sezione Backup). Non c'è nessun orario automatico. L'archivio sta su un **disco esterno** che colleghi al server solo quando serve.
 
+## HomeServer Core e Storage Manager
+
+In modalità esclusiva il backup dei dati richiede **Eco**: termina i
+download, i caricamenti e le riproduzioni prima di commutare. Non si
+arrestano automaticamente i servizi infrastrutturali. Il lock del
+pannello coordina avvio Restic, transizioni, import, lista snapshot,
+migrazione disco, verifica del ripristino e copia fuori sede. Qualunque
+job Restic in stato non inattivo blocca queste operazioni. Non usare
+Portainer o comandi Docker manuali durante un backup.
+
+I job Restic nuovi sono senza rete. Il vecchio `restic_job` creato prima
+del Gate o per un altro archivio viene mostrato come legacy senza
+ispezione per ID. Se compare questo avviso, verifica che sia fermo,
+conserva il log se necessario e usa:
+
+```bash
+docker inspect -f '{{.State.Status}}' restic_job
+python3 src/scripts/core-admin.py retire-restic-job
+python3 src/scripts/core-admin.py retire-restic-job --apply
+```
+
+Si rimuove soltanto il vecchio container inattivo, non l'archivio,
+gli snapshot o i volumi. La CLI rifiuta i job attivi e quelli validi
+dell'archivio corrente. Non usare `docker rm -f` o `-v`.
+
+Il pannello mostra la riserva disponibile dell'archivio
+(`BACKUP_RESERVE_GIB=2` di default). Se condivide il filesystem dati
+si applica anche la riserva Core. Il controllo è preventivo, non una quota:
+un backup molto grande può comunque esaurire lo spazio. Un archivio locale
+sullo stesso filesystem non protegge dal guasto dell'SSD. Il percorso e il
+marcatore di un disco rimovibile devono essere su un mount effettivo e
+distinto dal filesystem dati; non scollegare il disco durante il lavoro.
+
+La data dell'ultimo backup completo è associata al percorso dell'archivio.
+I vecchi stati senza associazione non vengono attribuiti automaticamente
+al nuovo archivio. Verifica gli snapshot e ripristina una copia.
+
 ## Perché manuale e su disco esterno
 
 - Un disco collegato solo durante il backup non subisce una scarica sul server, un ransomware o un errore di cancellazione. Un disco lasciato **sempre collegato** protegge dal guasto dell'SSD, ma non da questi tre rischi.
@@ -67,7 +104,22 @@ Il backup notturno di Vaultwarden (GnuPG, ultime 14 copie, cron alle 03:00 se l'
 
 Per Vaultwarden, `BACKUP_DIR` nel `.env` indica dove scrivere gli archivi. Se cambi questo percorso e hai una pianificazione cron, esegui `HS_VW_CRON=1 ./src/scripts/sync-env.sh --percorsi` per aggiornare anche il percorso del log. Per un archivio Restic su disco rimovibile usa `backup-disco.sh`, che configura il controllo del disco.
 
-La directory `navidrome/data` contiene database, account e playlist musicali (cache esclusa). La libreria `music` non è inclusa: copiarla separatamente. Per un backup coerente di Navidrome fermare il modulo prima del backup.
+La directory `navidrome/data` contiene database, account e playlist musicali (cache esclusa). La libreria `music` non è inclusa per default. Per un backup coerente di Navidrome fermare il modulo prima del backup.
+
+Le seguenti opzioni, tutte a 0 per default, si possono attivare nel .env
+solo dopo aver verificato la capacità dell'archivio:
+
+- `RESTIC_INCLUDE_MUSIC=1`: include `music`.
+- `RESTIC_INCLUDE_MEDIA=1`: include `media/Film` e `media/Serie TV` (non i download).
+- `RESTIC_INCLUDE_FILES=1`: include `scambio` e `sync`.
+
+Applica con `docker compose up -d --build backend frontend`. I download
+personali non sono inclusi automaticamente. I database dei servizi
+infrastrutturali e del pannello possono essere ancora in uso: Eco riduce
+il rischio ma non dimostra la consistenza applicativa. Immich richiede
+dump recenti (avviso oltre 48 ore); verifica la capacità di ripristinare il DB.
+
+La retention raggruppa gli snapshot per host e insieme dei percorsi.
 
 ## Ripristino
 
@@ -92,7 +144,7 @@ Prova un ripristino una volta, quando va tutto bene, non il giorno in cui serve.
 ## Limiti
 
 - Il disco accanto al server non è una copia fuori casa. Una seconda destinazione (disco a rotazione, o un servizio remoto con `restic copy`) non è ancora collegata al pannello.
-- Il pulsante *Controlla integrità* verifica la struttura dell'archivio, non legge tutti i dati.
+- *Controlla struttura* usa `restic check`; *Verifica tutti i dati* usa `restic check --read-data`. Quest'ultimo legge tutto l'archivio, può essere lungo e non prova l'avvio delle applicazioni ripristinate.
 - Il comportamento con disco collegato dopo l'avvio (propagazione `rslave`) dipende dal sistema host: provalo una volta collegando e scollegando il disco con il pannello aperto.
 
 ## Copia fuori sede

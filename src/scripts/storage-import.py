@@ -108,7 +108,10 @@ def main():
     parser.add_argument("destination", choices=sorted(TARGETS))
     parser.add_argument("relative", help="Percorso relativo a media/downloads/hs-personal")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--confirm-completed", action="store_true", help="conferma che il torrent è completo e fermo")
     args = parser.parse_args()
+    if args.apply and not args.confirm_completed:
+        parser.error("--apply richiede --confirm-completed: verifica il torrent nel Download Center prima di Eco")
     try:
         if os.getuid() == 0:
             raise RuntimeError("Esegui come utente Docker, non root.")

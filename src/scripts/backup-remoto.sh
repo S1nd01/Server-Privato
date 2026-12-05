@@ -68,16 +68,23 @@ esac
 mkdir -p "$data_dir/panel"
 exec 9< "$data_dir/panel"
 flock -n 9 || die "C'è già un'operazione sull'archivio Restic."
-running="$(docker ps -q --filter label=hs.restic --filter status=running)" || die "Non riesco a controllare i job Docker."
+rows="$(docker ps -a --format '{{json .}}')" || die "Inventario Docker non disponibile."
+if ! printf '%s\n' "$rows" | python3 -c '
+import json,sys
+for line in sys.stdin:
+    if not line.strip(): continue
+    r=json.loads(line)
+    labels=set(x.split("=",1)[0] for x in r.get("Labels","").split(","))
+    if (r.get("Names") == "restic_job" or {"hs.restic","hs.gate"} & labels) and r.get("State") not in {"created","exited"}:
+        sys.exit(1)
+'; then die "Job Restic non inattivo: termina il lavoro prima di continuare."; fi
 
 # 1) disco di backup collegato? (stesso marcatore che usa il pannello)
-if [ -n "$disk" ] && [ ! -f "$disk/.homeserver-backup" ]; then
+if [ -n "$disk" ] && { ! mountpoint -q "$disk" || [ ! -f "$disk/.homeserver-backup" ] || [ -L "$disk/.homeserver-backup" ]; }; then
   die "Il disco di backup non e' collegato (manca $disk/.homeserver-backup): collegalo e riprova."
 fi
 # 2) un backup Restic in corso?
-if [ -n "$running" ]; then
-  die "C'e' un backup Restic in corso: riprova quando finisce."
-fi
+
 # 3) l'archivio locale sembra un archivio vero? (letto dal container: i file di Restic sono di root e non si leggono dall'utente)
 n_files() { rc lsf --files-only "$@" 2>/dev/null | wc -l; }
 rc lsf --files-only /repo 2>/dev/null | grep -qx config || die "L'archivio locale non ha il file config: non copio nulla (disco sbagliato o archivio non creato?)."

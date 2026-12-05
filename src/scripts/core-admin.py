@@ -220,6 +220,13 @@ def retire_restic_job(cfg, apply):
         row = json.loads(run(["docker", "inspect", "--type", "container", "restic_job"], capture=True))[0]
         if row["Name"] != "/restic_job" or row["State"]["Status"] not in INACTIVE:
             raise RuntimeError("Job Restic non inattivo.")
+        env = cfg["services"]["backend"]["environment"]
+        conf = row.get("Config") or {}
+        if ((conf.get("Labels") or {}).get("hs.gate") == "1"
+                and conf.get("Image") == env.get("RESTIC_IMAGE")
+                and any(m.get("Destination") == "/repo" and m.get("Source") == env.get("RESTIC_REPO_DIR")
+                        for m in row.get("Mounts", []))):
+            raise RuntimeError("Il job appartiene all'archivio corrente: usa il normale pannello Backup.")
         print("Rimuove soltanto il container fermo restic_job, non l'archivio o i volumi.")
         print("Se vuoi conservarne il log, esegui docker logs restic_job prima.")
         if apply:

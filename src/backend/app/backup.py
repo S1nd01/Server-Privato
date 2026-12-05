@@ -199,6 +199,14 @@ def _resolve(cfg: dict) -> dict:
         out["repo"] = out["disk"] = None
         out["error"] = ("RESTIC_REPO_DIR deve stare dentro BACKUP_DISK_DIR, e questo dentro BACKUP_MOUNT_PARENT: rilancia ./src/scripts/backup-disco.sh"
                         if disk is not None else "RESTIC_REPO_DIR deve stare dentro BACKUP_MOUNT_PARENT")
+    for path in (out["repo"], out["disk"]):
+        if path is None:
+            continue
+        current = LOCAL_PARENT
+        for part in path.relative_to(LOCAL_PARENT).parts:
+            current = current / part
+            if current.is_symlink():
+                return {"repo": None, "disk": None, "error": "Percorso archivio/disco con link simbolici non ammesso"}
     return out
 
 
@@ -209,9 +217,13 @@ def _disk_present(res: dict) -> bool:
         return False
     try:
         marker = disk / MARKER
+        dev = disk.stat().st_dev
+        repo = res["repo"]
         return (not disk.is_symlink() and disk.is_mount()
-                and disk.stat().st_dev != LOCAL_DATA.stat().st_dev
-                and marker.is_file() and not marker.is_symlink())
+                and dev != LOCAL_DATA.stat().st_dev
+                and marker.is_file() and not marker.is_symlink()
+                and marker.stat().st_dev == dev
+                and (repo is None or not repo.exists() or repo.stat().st_dev == dev))
     except OSError:
         return False
 
@@ -503,6 +515,9 @@ def start_job(client, kind: str) -> dict:
             state = _load_state()
             state["last_job_warnings"] = warnings
             _save_state(state)
+        _require_disk(cfg)
+        if kind in {"init", "backup", "forget"}:
+            require_capacity(cfg)
         try:
             c = client.containers.run(
                 cfg["image"], cmd, name=JOB_NAME, detach=True,

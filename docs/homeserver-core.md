@@ -173,3 +173,11 @@ l'avvio diretto di qBittorrent dal Core e l'aggiunta/avvio di torrent tramite
 Download Center quando il namespace di rete o il healthcheck non sono
 conformi. Non intercetta Docker CLI o WebUI esterne; non è un monitor
 continuo. Provisioning e test con il provider reale: [VPN](vpn.md).
+
+
+### Storage Manager e Restic
+
+API Storage in sola lettura, file importati localmente da Eco, riserva
+filesystem e integrazione Restic. La copia verificata non cancella la
+sorgente e non è un destinatario automatico dell'Event Bus. Guida:
+[Storage Manager](storage.md), [Restic](restic.md).

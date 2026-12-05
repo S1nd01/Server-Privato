@@ -64,7 +64,7 @@ export default function StoragePage() {
       </select></label>
       {entryError && <p role="alert">{entryError}</p>}
       {entries && <><ul>{entries.entries.map(e=><li key={e.name}>{e.name} · {e.directory ? "Cartella" : formatBytes(e.bytes)}</li>)}</ul>{entries.truncated && <p>Elenco limitato, usa il terminale per il resto.</p>}</>}
-      <p>Importazione verificata dal terminale in Eco: <code>python3 src/scripts/storage-import.py films "nome.mkv" --apply</code>. Nessun file viene rimosso; vedi docs/storage.md.</p>
+      <p>Importazione verificata dal terminale in Eco: <code>python3 src/scripts/storage-import.py films "nome.mkv" --confirm-completed --apply</code>. Nessun file viene rimosso; vedi docs/storage.md.</p>
     </>}
   </section>;
 }
