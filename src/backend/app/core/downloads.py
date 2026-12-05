@@ -98,11 +98,11 @@ def login():
         parsed.load(header)
     except Exception:
         parsed = {}
-    if status != 200 or payload.strip() != b"Ok." or "SID" not in parsed:
+    if status not in (200, 204) or payload.strip() not in (b"Ok.", b"") or "SID" not in parsed:
         _retry_after = time.monotonic() + 60
         raise HTTPException(503, "Autenticazione qBittorrent non riuscita. Verifica le credenziali e il WebUI host.")
     sid = parsed["SID"].value
-    if not re.fullmatch(r"[A-Za-z0-9_=-]{1,256}", sid):
+    if not re.fullmatch(r"[A-Za-z0-9_+/=-]{1,256}", sid):
         raise HTTPException(502, "Sessione qBittorrent non valida")
     _session = "SID=" + sid
     return _session
@@ -119,7 +119,8 @@ def call(method, endpoint, data=None, *, decode=True):
             status, payload, _ = exchange(method, endpoint, data, login())
         if status in (401, 403):
             _session = None
-    if status != 200:
+    allowed = (200,) if method == "GET" else (200, 202, 204) if endpoint == "torrents/add" else (200, 204)
+    if status not in allowed:
         raise HTTPException(502, "qBittorrent ha rifiutato la richiesta")
     if decode:
         try:
@@ -207,8 +208,11 @@ def mutation():
             check_version()
             check_category()
             if orchestrator.enabled():
-                rows = orchestrator.describe(orchestrator.current_inventory())
-                if [m["id"] for m in rows if m["active"]] != ["download"]:
+                inventory = orchestrator.current_inventory()
+                rows = orchestrator.describe(inventory)
+                retired = any(n in inventory and inventory[n].status not in orchestrator.INACTIVE
+                              for n in orchestrator.RETIRED_NAMES)
+                if retired or [m["id"] for m in rows if m["active"]] != ["download"]:
                     raise HTTPException(409, "Attiva esclusivamente il modulo Download automatici")
             yield
     finally:
@@ -217,7 +221,12 @@ def mutation():
 
 def check_disk(remaining=0):
     settings = resources.policy()
-    free = resources.sample()["disk_available"]
+    # La directory media può trovarsi su un mount diverso da DATA_DIR.
+    from shutil import disk_usage
+    try:
+        free = disk_usage("/data/datadir/media").free
+    except OSError:
+        free = None
     if free is None or free < settings["reserve_disk_gib"] * resources.GIB + remaining:
         raise HTTPException(409, "Spazio insufficiente per il download e la riserva disco")
 
@@ -232,6 +241,18 @@ def status():
                 "jobs": [view(r) for r in rows[:MAX_JOBS]], "total": len(rows),
                 "download_speed": sum(max(0, r.get("dlspeed") or 0) for r in rows),
                 "upload_speed": sum(max(0, r.get("upspeed") or 0) for r in rows)}
+
+
+def accepted_add(payload):
+    if payload.strip() == b"Ok.":
+        return True
+    # WebAPI >= 2.14: esito strutturato, anche per richiesta in attesa.
+    try:
+        result = json.loads(payload)
+        return (isinstance(result, dict) and result.get("failure_count") == 0
+                and (result.get("success_count", 0) > 0 or result.get("pending_count", 0) > 0))
+    except (ValueError, TypeError):
+        return False
 
 
 class AddRequest(BaseModel):
@@ -253,9 +274,9 @@ def add(body: AddRequest):
         payload = call("POST", "torrents/add", {
             "urls": "magnet:?xt=urn:btih:" + digest,
             "category": CATEGORY, "savepath": SAVE_PATH, "autoTMM": "false",
-            "stopped": "true", "paused": "true",
+            "stopped": "true", "paused": "true", "useDownloadPath": "false",
         }, decode=False)
-        if payload.strip() != b"Ok.":
+        if not accepted_add(payload):
             raise HTTPException(502, "Aggiunta non confermata da qBittorrent")
     return {"hash": digest, "submitted": True}
 
