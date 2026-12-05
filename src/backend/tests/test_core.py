@@ -143,7 +143,26 @@ def test_persistence_failure_prevents_start(docker, monkeypatch):
     monkeypatch.setattr(desired, "_write", Mock(side_effect=OSError("disk")))
     with pytest.raises(OSError):
         core.execute(client, "download")
+    # I gruppi già spenti vengono registrati prima di raggiungere Jellyfin.
+    # Se il primo salvataggio fallisce, non si modifica alcun container.
+    assert calls == []
+
+
+def test_persistence_failure_after_stop_prevents_start(docker, monkeypatch):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    record = desired.record_strict
+
+    def fail_on_jellyfin(names, action):
+        if names == ["jellyfin"] and action == "stop":
+            raise OSError("disk")
+        record(names, action)
+
+    monkeypatch.setattr(desired, "record_strict", fail_on_jellyfin)
+    with pytest.raises(OSError):
+        core.execute(client, "download")
     assert calls == [("stop", "jellyfin")]
+    assert containers["jellyfin"].status == "exited"
 
 
 def test_admin_api_preview_switch_and_guards(docker, monkeypatch):
