@@ -75,8 +75,9 @@ for i in range(20):
     try:
         result=d.status()
         break
-    except Exception:
-        if i==19: raise
+    except Exception as exc:
+        # Non mascherare errori autentici con il cooldown successivo.
+        if "Autenticazione" in str(exc) or i==19: raise
         time.sleep(1)
 assert result["total"] == 0
 print("Login via socket e categoria OK, motore", result["version"])
