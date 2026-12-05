@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Explicit verified copy of one completed personal download; never delete source."""
+import argparse
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import stat
+import sys
+import uuid
+
+SPEC = importlib.util.spec_from_file_location("core_admin", Path(__file__).with_name("core-admin.py"))
+admin = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(admin)
+TARGETS = {"films": ("media/Film", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
+           "series": ("media/Serie TV", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
+           "music": ("music", {".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".alac"})}
+SOURCE = "media/downloads/hs-personal"
+CHUNK = 1024 * 1024
+
+
+def open_dir(root, parts):
+    fd = os.dup(root)
+    try:
+        for part in parts:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def copy_file(data_dir, destination, relative, reserve, apply=False):
+    if destination not in TARGETS:
+        raise ValueError("Destinazione non valida.")
+    parts = relative.split("/")
+    if not parts or any(p in {"", ".", ".."} or "\x00" in p for p in parts):
+        raise ValueError("Percorso relativo non valido.")
+    target, extensions = TARGETS[destination]
+    name = parts[-1]
+    if name.startswith(".") or Path(name).suffix.lower() not in extensions:
+        raise ValueError("Estensione non ammessa per la libreria.")
+    root = os.open(data_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    src = dst = inp = out = None
+    temporary = None
+    try:
+        src = open_dir(root, SOURCE.split("/") + parts[:-1])
+        dst = open_dir(root, target.split("/"))
+        inp = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src)
+        before = os.fstat(inp)
+        if not stat.S_ISREG(before.st_mode) or before.st_size <= 0:
+            raise ValueError("La sorgente deve essere un file regolare non vuoto.")
+        try:
+            os.stat(name, dir_fd=dst, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError("Destinazione già esistente; nessuna sovrascrittura.")
+        space = os.fstatvfs(dst)
+        if space.f_bavail * space.f_frsize < before.st_size + reserve:
+            raise RuntimeError("Spazio insufficiente per copia e riserva.")
+        if not apply:
+            return {"bytes": before.st_size, "destination": target + "/" + name}
+        temporary = ".hs-import-" + uuid.uuid4().hex
+        out = os.open(temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640, dir_fd=dst)
+        digest = hashlib.sha256()
+        count = 0
+        while chunk := os.read(inp, CHUNK):
+            digest.update(chunk)
+            count += len(chunk)
+            if count > before.st_size:
+                raise RuntimeError("File sorgente modificato durante la copia.")
+            view = memoryview(chunk)
+            while view:
+                written = os.write(out, view)
+                if written <= 0:
+                    raise OSError("Scrittura incompleta.")
+                view = view[written:]
+        after = os.fstat(inp)
+        if count != before.st_size or (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise RuntimeError("File sorgente modificato durante la copia.")
+        os.fsync(out)
+        os.lseek(out, 0, os.SEEK_SET)
+        check = hashlib.sha256()
+        while chunk := os.read(out, CHUNK):
+            check.update(chunk)
+        if check.digest() != digest.digest():
+            raise RuntimeError("SHA-256 della copia non corrispondente.")
+        # Atomic publication without replacing an existing file.
+        os.link(temporary, name, src_dir_fd=dst, dst_dir_fd=dst, follow_symlinks=False)
+        os.unlink(temporary, dir_fd=dst)
+        temporary = None
+        os.fsync(dst)
+        return {"bytes": count, "destination": target + "/" + name, "sha256": digest.hexdigest()}
+    finally:
+        if temporary is not None and dst is not None:
+            try: os.unlink(temporary, dir_fd=dst)
+            except FileNotFoundError: pass
+        for fd in (out, inp, dst, src, root):
+            if fd is not None:
+                os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", choices=sorted(TARGETS))
+    parser.add_argument("relative", help="Percorso relativo a media/downloads/hs-personal")
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    try:
+        if os.getuid() == 0:
+            raise RuntimeError("Esegui come utente Docker, non root.")
+        cfg = admin.config()
+        env = cfg["services"]["backend"]["environment"]
+        if str(env.get("CORE_EXCLUSIVE_ENABLED")) != "1":
+            raise RuntimeError("Serve Core esclusivo: seleziona Eco.")
+        data_dir = env["HOST_DATA_DIR"]
+        reserve = int(env.get("CORE_RESERVE_DISK_GIB", "20"))
+        if not 1 <= reserve <= 1024:
+            raise ValueError("Riserva disco non valida.")
+        fd = admin.local_archive_lock(cfg)
+        try:
+            admin.require_local_backup_idle()
+            admin.require_inactive(admin.inspect_known(cfg, admin.MANAGED_NAMES | set(admin.RETIRED_NAMES)))
+            result = copy_file(data_dir, args.destination, args.relative, reserve * 1024**3, args.apply)
+            print("Importazione verificata:" if args.apply else "Anteprima (nessuna modifica):", result)
+            print("L'originale resta nei download. Verifica prima che il download sia completo.")
+        finally:
+            os.close(fd)
+        return 0
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        print("ERRORE:", exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

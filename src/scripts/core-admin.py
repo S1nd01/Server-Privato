@@ -181,9 +181,56 @@ def prepare_vpn(cfg, apply):
         raise RuntimeError("qBittorrent non condivide la rete del nuovo Gluetun.")
 
 
+def local_archive_lock(cfg):
+    """Same directory inode as backend and backup scripts. Caller closes fd."""
+    import os
+    import fcntl
+    data = cfg["services"]["backend"]["environment"]["HOST_DATA_DIR"]
+    fd = os.open(Path(data) / "panel", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def require_local_backup_idle():
+    ids = run(["docker", "ps", "-aq"], capture=True).split()
+    if not ids:
+        return
+    rows = json.loads(run(["docker", "inspect", "--type", "container", *ids], capture=True))
+    for row in rows:
+        labels = (row.get("Config") or {}).get("Labels") or {}
+        if row.get("Name") == "/restic_job" or "hs.restic" in labels or labels.get("hs.gate") == "1":
+            if row["State"]["Status"] not in INACTIVE:
+                raise RuntimeError("Backup in corso o in stato non sicuro.")
+
+
+def retire_restic_job(cfg, apply):
+    """Never force-remove or remove volumes; preserve repository and snapshots."""
+    import os
+    fd = local_archive_lock(cfg)
+    try:
+        require_local_backup_idle()
+        names = run(["docker", "ps", "-a", "--format", "{{.Names}}"], capture=True).splitlines()
+        if "restic_job" not in names:
+            print("Nessun restic_job presente.")
+            return
+        row = json.loads(run(["docker", "inspect", "--type", "container", "restic_job"], capture=True))[0]
+        if row["Name"] != "/restic_job" or row["State"]["Status"] not in INACTIVE:
+            raise RuntimeError("Job Restic non inattivo.")
+        print("Rimuove soltanto il container fermo restic_job, non l'archivio o i volumi.")
+        print("Se vuoi conservarne il log, esegui docker logs restic_job prima.")
+        if apply:
+            run(["docker", "rm", row["Id"]])
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "prepare-vpn", "start-core", "boot-policy"])
+    parser.add_argument("action", choices=["prepare", "prepare-vpn", "start-core", "boot-policy", "retire-restic-job"])
     parser.add_argument("module", nargs="?", choices=sorted(MODULES))
     parser.add_argument("--apply", action="store_true", help="esegue il piano")
     args = parser.parse_args()
@@ -213,6 +260,8 @@ def main():
                     raise RuntimeError("Politica di riavvio non confermata.")
         elif args.action == "prepare-vpn":
             prepare_vpn(cfg, args.apply)
+        elif args.action == "retire-restic-job":
+            retire_restic_job(cfg, args.apply)
         elif args.action == "boot-policy":
             rows = inspect_known(cfg, MANAGED_NAMES | set(RETIRED_NAMES))
             require_inactive(rows)

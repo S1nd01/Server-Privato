@@ -9,6 +9,7 @@ import { HashRouter, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api.js";
 import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
+import StoragePage from "./Storage.jsx";
 import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
 import HostStatusPage from "./HostStatus.jsx";
@@ -25,6 +26,7 @@ const NAV = [
   { id: "users", label: "Utenti" },
   { id: "controls", label: "Controlli" },
   { id: "backup", label: "Backup" },
+  { id: "storage", label: "Storage" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
   { id: "host", label: "Stato del PC" },
@@ -473,6 +475,7 @@ function DashboardApp() {
           )}
           {page === "host" && <HostStatusPage data={hostStatus} />}
           {page === "core" && <CorePage />}
+          {page === "storage" && <StoragePage />}
           {page === "downloads" && <DownloadsPage />}
           {page === "music" && <MusicPage />}
           {page === "photos" && <PhotosPage />}
