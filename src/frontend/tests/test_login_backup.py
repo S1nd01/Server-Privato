@@ -157,3 +157,34 @@ def test_stato_pc_admin(frontend_url):
             expect(page.get_by_text("18%", exact=True)).to_be_visible()
             expect(page.get_by_text("67 °C", exact=True)).to_be_visible()
             expect(page.get_by_text("Batteria in scarica con carica al 20% o inferiore.")).to_be_visible()
+
+
+@pytest.mark.parametrize("role", ["admin", "standard"])
+def test_terminal_role_and_fixed_external_link(frontend_url, role):
+    requests = []
+    def api(route):
+        path = route.request.url.removeprefix(frontend_url).split("?", 1)[0]
+        requests.append((route.request.method, path))
+        if path == "/api/session":
+            route.fulfill(json={"username": "testuser", "role": role})
+        elif path in ("/api/services", "/api/modes"):
+            route.fulfill(json=[])
+        else:
+            route.fulfill(json={})
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/api/**", api)
+            page.goto(frontend_url + "/#/terminal")
+            link = page.get_by_role("link", name="Apri console SSH Tailscale ↗")
+            if role == "admin":
+                expect(page.get_by_role("heading", name="Terminale Linux del server")).to_be_visible()
+                expect(link).to_have_attribute("href", "https://login.tailscale.com/admin/machines")
+                expect(link).to_have_attribute("target", "_blank")
+                expect(link).to_have_attribute("rel", "noopener noreferrer")
+                expect(page.locator("iframe")).to_have_count(0)
+            else:
+                expect(page.get_by_role("heading", name="I tuoi servizi")).to_be_visible()
+                expect(link).to_have_count(0)
+                expect(page.get_by_role("navigation")).to_have_count(0)
+            assert all(method == "GET" and not path.startswith("/api/terminal") for method, path in requests)

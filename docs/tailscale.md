@@ -63,3 +63,7 @@ in ciascuno (Impostazioni, Generale, Sicurezza).
 - Il nome `.ts.net` compare nei registri pubblici dei certificati (si vede che esiste, non cosa contiene).
 - Il container usa la modalità "userspace": non serve `NET_ADMIN`, ma il server stesso non vede gli altri dispositivi (basta per questo uso).
 - Per usare il server come uscita (exit node) o raggiungere la LAN di casa servono impostazioni in più: non sono attivate.
+
+## Terminale amministratore dell'host
+
+Per eseguire comandi Linux, Docker e Python sull'host, usa un nodo Tailscale host distinto dal container userspace, con Tailscale SSH e policy dedicata. La pagina Terminale riservata all'admin apre la console ufficiale. Vedi [Terminale amministratore](terminale.md). Non cambia il proxy dei servizi esistenti.

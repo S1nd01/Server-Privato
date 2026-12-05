@@ -13,6 +13,7 @@ import StoragePage from "./Storage.jsx";
 import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
 import HostStatusPage from "./HostStatus.jsx";
+import TerminalPage from "./Terminal.jsx";
 import CorePage from "./Core.jsx";
 import DownloadsPage from "./Downloads.jsx";
 import MusicPage from "./Music.jsx";
@@ -35,6 +36,7 @@ const NAV = [
   { id: "music", label: "Musica" },
   { id: "photos", label: "Foto" },
   { id: "media", label: "Film e serie" },
+  { id: "terminal", label: "Terminale", title: "Accesso SSH amministratore" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
 
@@ -474,6 +476,7 @@ function DashboardApp() {
             />
           )}
           {page === "host" && <HostStatusPage data={hostStatus} />}
+          {page === "terminal" && <TerminalPage />}
           {page === "core" && <CorePage />}
           {page === "storage" && <StoragePage />}
           {page === "downloads" && <DownloadsPage />}

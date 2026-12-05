@@ -140,3 +140,7 @@ solo Tailscale. `check-config.py` verifica profilo, capacità, montaggi e porta.
 Profilo `romm`, di solito spento ([romm.md](romm.md)). Due container: RomM (reti `romm` con Internet e `romm_db`) e MariaDB (solo `romm_db`,
 interna). Nessuna porta sul computer, accesso solo da Tailscale. Streamyfin ([streamyfin.md](streamyfin.md)) è solo un'app client e non
 aggiunge nulla al server. `check-config.py` verifica profili, reti, montaggi (solo `data/romm`) e assenza di porte.
+
+## Terminale amministratore
+
+La pagina Terminale è accessibile nella GUI solo al ruolo admin e contiene un link fisso alla console Tailscale. Non esiste un'API di shell o di exec arbitrario; il Docker Gate resta invariato. L'accesso SSH effettivo è autorizzato dalla policy Tailscale e richiede un account amministrativo separato e un nodo host configurato. Vedi [Terminale amministratore](terminale.md). Il gruppo docker sul Linux host equivale sostanzialmente a root. Il logout del pannello non termina sessioni SSH esterne.
