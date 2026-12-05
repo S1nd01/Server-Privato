@@ -232,6 +232,20 @@ for i, (a, sa) in enumerate(items):
     for b, sb in items[i + 1:]:
         check(not sa.overlaps(sb), f"subnet sovrapposte: {a} {sa} e {b} {sb}")
 
+# Il bridge è l'unico intermediario applicativo: nessuna nuova rete del backend.
+bridge = svc.get("download-bridge", {})
+check(nets_of("download-bridge") == {"arr"}, "Download bridge: solo rete arr")
+check(not bridge.get("ports") and bridge.get("read_only") is True
+      and "ALL" in (bridge.get("cap_drop") or []), "Download bridge: niente porte, rootfs sola lettura, cap_drop ALL")
+bmounts = bridge.get("volumes") or []
+check(len(bmounts) == 2 and any(v.get("source") == "download_bridge_socket"
+      and v.get("target") == "/run/download-bridge" and not v.get("read_only") for v in bmounts),
+      "Download bridge: solo codice e socket applicativo")
+backend_mounts = svc["backend"].get("volumes") or []
+check(any(v.get("source") == "download_bridge_socket" and v.get("target") == "/run/download-bridge"
+      and v.get("read_only") is True for v in backend_mounts), "Backend: socket applicativo in mount sola lettura")
+check(all(n in {"backend", "download-bridge"} or not any(v.get("source") == "download_bridge_socket"
+      for v in spec.get("volumes") or []) for n, spec in svc.items()), "Socket applicativo condiviso solo da backend e bridge")
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
 LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR
@@ -504,6 +518,23 @@ if cfg_vpn:
             check((c.get("container_name") or n) in LAN_OK or p.get("host_ip") == "127.0.0.1", f"con la VPN: {n} pubblica la porta {p.get('published')} fuori da 127.0.0.1")
     vsock = sorted(n for n, c in vs.items() if any(v.get("source") == "/var/run/docker.sock" for v in (c.get("volumes") or [])))
     check(vsock == expected_sock, f"con la VPN i container col socket Docker cambiano: {vsock}")
+
+# Il provisioning usa il Compose risolto, incluso l'overlay VPN.
+begin("core")
+import importlib.util
+core_spec = importlib.util.spec_from_file_location("core_admin", ROOT / "src/scripts/core-admin.py")
+core_admin = importlib.util.module_from_spec(core_spec)
+core_spec.loader.exec_module(core_admin)
+for model in (cfg, cfg_vpn):
+    if model is not None:
+        try:
+            core_admin.essential_services(model)
+            for module_id in core_admin.MODULES:
+                core_admin.module_services(model, module_id)
+        except (RuntimeError, KeyError) as exc:
+            check(False, f"Core: {exc}")
+        else:
+            check(True, "Core: chiusura delle dipendenze")
 
 print("Controllo di coerenza:")
 for name, n in counts.items():

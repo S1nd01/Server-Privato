@@ -66,3 +66,20 @@ def record(names: list[str], action: str) -> None:
                 _write(new)
     except OSError as exc:
         log.warning("Non riesco a salvare lo stato dei servizi spenti in %s: %s", FILE, exc)
+
+
+def record_strict(names: list[str], action: str) -> None:
+    """Variante per l'orchestratore: un errore persistente impedisce altre azioni.
+    Non cambia il comportamento tollerante delle azioni legacy.
+    """
+    if action not in ("stop", "start", "restart") or any(not NAME_RE.fullmatch(n) for n in names):
+        raise ValueError("Azione o nome non valido")
+    with _lock:
+        try:
+            lines = FILE.read_text().splitlines()
+        except FileNotFoundError:
+            lines = []
+        current = {ln.strip() for ln in lines if NAME_RE.fullmatch(ln.strip())}
+        new = current | set(names) if action == "stop" else current - set(names)
+        if new != current:
+            _write(new)

@@ -60,6 +60,12 @@ services:
     environment:
       TZ: ${TZ}
       PANEL_HOST_REBOOT: ${PANEL_HOST_REBOOT:-0}
+      CORE_EXCLUSIVE_ENABLED: ${CORE_EXCLUSIVE_ENABLED:-0}
+      CORE_RESOURCE_GUARD: ${CORE_RESOURCE_GUARD:-1}
+      CORE_RESERVE_RAM_MIB: ${CORE_RESERVE_RAM_MIB:-512}
+      CORE_RESERVE_DISK_GIB: ${CORE_RESERVE_DISK_GIB:-20}
+      CORE_MAX_CPU_TEMP_C: ${CORE_MAX_CPU_TEMP_C:-85}
+      CORE_REQUIRE_AC: ${CORE_REQUIRE_AC:-0}
       API_TOKEN_HASH: ${API_TOKEN_HASH:-}
       API_TOKEN: ${API_TOKEN:-}   # vecchio metodo in chiaro, solo compatibilita'
       # Niente socket Docker montato: il backend parla con docker-gate, che lascia passare solo cio' che serve (docs/security.md)
@@ -91,6 +97,7 @@ services:
           propagation: rslave
       - ${RESTIC_PASSWORD_FILE:-/dev/null}:/data/restic-pass:ro
       - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
+      - download_bridge_socket:/run/download-bridge:ro   # socket applicativo Unix, NON Docker
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
       - autoheal=true
@@ -379,6 +386,25 @@ services:
     networks:
       - arr   # contenuti non fidati: qui non vede Jellyfin, Vaultwarden, i database ne' il pannello
     restart: unless-stopped
+
+  download-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: download-bridge
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpu_shares: 128
+    volumes:
+      - ./src/download-bridge:/app:ro
+      - download_bridge_socket:/run/download-bridge
+    networks: [arr]
+    depends_on:
+      - qbittorrent
+    restart: "no"
 
   prowlarr:
     image: ${PROWLARR_IMAGE:-lscr.io/linuxserver/prowlarr:latest}
@@ -765,7 +791,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,download-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1225,3 +1251,6 @@ networks:
     ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
+
+volumes:
+  download_bridge_socket:
