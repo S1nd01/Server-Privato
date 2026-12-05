@@ -80,3 +80,44 @@ La CI include anche un avvio reale con immagine fissata, verifica del processo J
 ## File Hosting Manager
 
 La terza scheda di Download Center analizza localmente nel browser fino a 50 URL (uno per riga), distingue magnet v1, indirizzi con possibile file diretto e pagine web, indica il dominio, elimina duplicati esatti e segnala errori di formato. La compatibilità del plugin e la disponibilità reale non sono deducibili dall’URL; verificarle nella UI nativa di JDownloader. Il pannello non visita URL, non risolve redirect, non invia link al backend, non archivia le liste, non scarica o avvia moduli. Per contenuti autorizzati è possibile copiare gli indirizzi HTTP(S) validi dopo conferma esplicita, quindi usare LinkGrabber in JDownloader. La diagnostica è una guida manuale, non legge i log del motore. Nessun nuovo endpoint, porta, credenziale, relay o privilegio. Il digest OCI multiarchitettura nella configurazione predefinita consente al runtime di selezionare la variante nativa; eventuali override esistenti in .env restano invariati.
+
+## File Hosting Manager V2 — report facoltativo del motore
+
+La GUI nativa rimane il metodo predefinito. Il report è una fotografia in sola lettura
+di LinkGrabber e della coda, non un controllo remoto, non uno stato in tempo reale.
+Si usa solo se si sceglie esplicitamente di collegare JDownloader al servizio esterno
+MyJDownloader (account richiesto). Non attivare API legacy, Event Scripter, Funnel,
+UPnP o forwarding. Il ruolo admin HomeServer non conferisce accesso a MyJDownloader.
+Nessun cambio alle reti, alle porte, ai container o al backend. Non è necessario
+usare questo servizio per continuare a scaricare dalla GUI nativa.
+
+1. Per contenuti autorizzati, configurare facoltativamente l'account MyJDownloader
+   nell'app nativa e annotare il nome esatto del dispositivo.
+2. Sul PC Linux, come utente normale, creare un ambiente Python separato dalla
+   repo e installare il client Python di terze parti (non ufficiale):
+   ```bash
+   python3 -m venv ~/.venvs/homeserver-jd-report
+   ~/.venvs/homeserver-jd-report/bin/python -m pip install myjdapi==1.1.11
+   ~/.venvs/homeserver-jd-report/bin/python src/scripts/jd-report.py --device "NOME_DISPOSITIVO" --allow-myjd
+   ```
+   L'email e la password sono richieste dal terminale senza eco. Non inserirle
+   nel .env, nella shell history, nel report o nel pannello. Il client comunica
+   con il servizio MyJDownloader; la sessione viene chiusa al termine. Non usa
+   l'API legacy. Il comando richiede un nome dispositivo univoco. Non lo eseguire
+   come root. Non è uno scheduler: eseguirlo a richiesta.
+3. Copiare solo il JSON risultante nella nuova scheda Report JDownloader.
+   L'importazione avviene nel browser, senza persistenza o invio al backend.
+   Non pubblicare il report: contiene nomi di file e domini privati.
+4. Si visualizzano fino a 50 voci per lista, disponibilità riportata dal motore,
+   byte scaricati/totali, velocità e raggruppamenti multipart indicativi basati
+   sui nomi nella stessa coda e sullo stesso hosting. Una parte mancante fra
+   quelle osservate non dimostra l'incompletezza dell'archivio; il report può
+   essere troncato. L'assenza di voci non dimostra incompatibilità di un plugin.
+   Il report non fa partire controlli di disponibilità, non carica URL e non
+   aggiunge, avvia, cancella o modifica alcun download. Non aggira restrizioni.
+   Stato e compatibilità di un link specifico restano da verificare in LinkGrabber.
+   Non confronta automaticamente il report con i link incollati in V1.
+
+Test automatici con un client sintetico e dati fittizi, nessun accesso MyJDownloader
+in CI. Il primo collegamento reale richiede account e autorizzazione del proprietario.
+Documentazione API: https://my.jdownloader.org/developers/

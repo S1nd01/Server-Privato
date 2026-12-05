@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import HostingReport from "./HostingReport.jsx";
 import { analyzeHostingLinks, eligibleHttpLinks, MAX_INPUT, MAX_LINKS } from "./hosting-links.js";
 
 const kinds = {
@@ -62,6 +63,7 @@ export default function FileHostingManager({ onSelectHttp, onSelectTorrent }) {
       {feedback && <p role="status">{feedback}</p>}
       <p>La coda, la compatibilità dei plugin e lo stato reale del download rimangono nella GUI del motore. Non vengono avviati moduli o trasferiti file automaticamente.</p>
     </article>
+    <HostingReport/>
     <article className="core-module">
       <h3>Diagnostica LinkGrabber</h3>
       <label htmlFor="hosting-diagnostic">Errore osservato in JDownloader</label>{" "}
