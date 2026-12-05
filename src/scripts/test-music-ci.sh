@@ -19,9 +19,12 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$dir/panel" "$dir/data" "$dir/music"
 # Synthetic tone, no copyrighted material.
-ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=2 \
+# Reuse FFmpeg from the pinned music service image instead of assuming host tools.
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$dir/music:/out" --entrypoint ffmpeg navidrome/navidrome:0.65.0 \
+  -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=2 \
   -metadata title="Core Tone" -metadata album="Core Test Album" \
-  -metadata artist="HomeServer CI" -c:a flac "$dir/music/tone.flac"
+  -metadata artist="HomeServer CI" -c:a flac /out/tone.flac
 export ND_DEVAUTOCREATEADMINPASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 python3 - "$dir/panel/music-credentials.json" <<'PY'
 import os, json, sys
