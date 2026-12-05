@@ -3,3 +3,4 @@ uvicorn[standard]==0.32.*
 docker==7.1.*
 
 argon2-cffi==25.1.*
+myjdapi==1.1.11

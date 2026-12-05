@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatBytes, formatDuration } from "./api.js";
+import FileHostingManager from "./FileHostingManager.jsx";
 
 function HttpDownloads() {
   const [data, setData] = useState(null);
@@ -49,9 +50,10 @@ export default function DownloadsPage() {
     <h2>Download Center</h2>
     <div role="group" aria-label="Motore download">
       <button type="button" aria-pressed={engine === "torrent"} onClick={() => setEngine("torrent")}>qBittorrent</button>{" "}
-      <button type="button" aria-pressed={engine === "http"} onClick={() => setEngine("http")}>JDownloader 2</button>
+      <button type="button" aria-pressed={engine === "http"} onClick={() => setEngine("http")}>JDownloader 2</button>{" "}
+      <button type="button" aria-pressed={engine === "hosting"} onClick={() => setEngine("hosting")}>File Hosting Manager</button>
     </div>
-    {engine === "http" ? <HttpDownloads/> : <TorrentDownloads/>}
+    {engine === "hosting" ? <FileHostingManager onSelectHttp={() => setEngine("http")} onSelectTorrent={() => setEngine("torrent")}/> : engine === "http" ? <HttpDownloads/> : <TorrentDownloads/>}
   </section>;
 }
 
