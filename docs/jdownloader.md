@@ -74,3 +74,5 @@ Usa un piccolo file di prova autorizzato, verifica progresso nella GUI
 e poi l'integrità della copia. Test automatici: configurazione, Core
 esclusivo, rifiuto policy VPN, storage, build. Il primo avvio reale e
 l'accesso TLS attraverso la tailnet vanno verificati sul server.
+
+La CI include anche un avvio reale con immagine fissata, verifica del processo Java, endpoint TLS e presenza dell'account di test; non autentica un browser nella tailnet e non prova un download reale.

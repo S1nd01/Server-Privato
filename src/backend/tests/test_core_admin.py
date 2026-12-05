@@ -96,3 +96,43 @@ def test_prepare_vpn_checks_new_id(monkeypatch):
         admin.prepare_vpn(vpn_config(), True)
     assert commands[0][-3:] == ["--force-recreate", "gluetun", "qbittorrent"]
     assert all("up" not in cmd for cmd in commands)
+
+
+def jd_config(path, uid, gid):
+    return cfg(backend={"environment": {"HOST_DATA_DIR": str(path)}},
+               jdownloader={"environment": {"USER_ID": str(uid), "GROUP_ID": str(gid)},
+                            "volumes": [
+                                {"target": "/config", "source": str(path / "jdownloader/config")},
+                                {"target": "/output", "source": str(path / "media/downloads/jdownloader")}]})
+
+def test_jd_paths_do_not_replace_auth(tmp_path, monkeypatch):
+    import os
+    uid, gid = os.getuid(), os.getgid()
+    if uid == 0 or gid == 0:
+        pytest.skip("prepare is deliberately non-root")
+    conf = tmp_path / "jdownloader/config"
+    conf.mkdir(parents=True)
+    auth = conf / "webauth-htpasswd"
+    content = "test:" + "$" + "2y" + "$" + "05" + "$" + "." * 53 + "\n"
+    auth.write_text(content)
+    auth.chmod(0o600)
+    monkeypatch.setattr(admin.subprocess, "run", lambda *a, **k: pytest.fail("password changed"))
+    admin.prepare_jdownloader_paths(jd_config(tmp_path, uid, gid))
+    assert auth.read_text() == content
+    assert (tmp_path / "media/downloads/jdownloader").is_dir()
+    assert conf.stat().st_mode & 0o777 == 0o700
+    auth.chmod(0o644)
+    with pytest.raises(RuntimeError, match="Permessi"):
+        admin.prepare_jdownloader_paths(jd_config(tmp_path, uid, gid))
+
+
+def test_jd_symlink_refused(tmp_path):
+    import os
+    uid, gid = os.getuid(), os.getgid()
+    if uid == 0 or gid == 0:
+        pytest.skip("prepare is deliberately non-root")
+    other = tmp_path / "other"
+    other.mkdir()
+    (tmp_path / "jdownloader").symlink_to(other, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="Link simbolico"):
+        admin.prepare_jdownloader_paths(jd_config(tmp_path, uid, gid))

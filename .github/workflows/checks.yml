@@ -69,3 +69,9 @@ jobs:
 
       - name: Libreria software Copyparty reale
         run: bash src/scripts/test-copyparty-ci.sh
+
+      - name: Avvio JDownloader reale e login TLS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apache2-utils
+          bash src/scripts/test-jdownloader-ci.sh
