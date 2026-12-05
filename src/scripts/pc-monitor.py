@@ -96,7 +96,7 @@ def sample(data_dir, config, enable_notify):
     low = any(b["charge_percent"] <= 20 for b in battery) if battery else False if ac is True else None
     disk_high = any(d["used"] / (d["used"] + d["available"]) >= .8 for d in storage if d["used"] + d["available"] > 0) if storage else None
     hot = max(cpu_temps) >= 85 if cpu_temps else None
-    state_path = data_dir / "panel/pc-monitor-state.json"
+    state_path = data_dir / "pc-monitor/state.json"
     state = load_json(state_path) if enable_notify else {}
     errors = []
 
@@ -120,7 +120,7 @@ def sample(data_dir, config, enable_notify):
         save(state_path, state)
     report = {"timestamp": time.time(), "notifications_enabled": enable_notify,
               "notification_errors": errors, "power": power, "temperatures": temps, "fans": host.fans()}
-    save(data_dir / "panel/pc-monitor-report.json", report)
+    save(data_dir / "pc-monitor/report.json", report)
     return 1 if errors else 0
 
 
@@ -149,8 +149,28 @@ def smart(data_dir, devices, sudo):
             rows.append(smart_summary(raw, dev))
         except (OSError, ValueError, subprocess.TimeoutExpired):
             rows.append({"device": dev, "error": "SMART non leggibile"})
-    save(data_dir / "panel/pc-smart-report.json", {"timestamp": time.time(), "devices": rows})
+    save(data_dir / "pc-monitor/smart.json", {"timestamp": time.time(), "devices": rows})
     return 1 if any("error" in row for row in rows) else 0
+
+
+def run_monitor(data_dir, config, args):
+    # La directory panel appartiene al backend e contiene anche il DB degli account.
+    # I report host hanno una directory separata, visibile al backend in sola lettura.
+    directory = data_dir / "pc-monitor"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    with (directory / "monitor.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Monitor già in esecuzione.")
+            return 0
+        if args.smart_device:
+            result = smart(data_dir, args.smart_device, args.sudo_smart)
+        else:
+            result = sample(data_dir, config, args.notify)
+        if result == 0:
+            print("Report SMART aggiornato." if args.smart_device else "Report Stato del PC aggiornato.")
+        return result
 
 
 def main():
@@ -167,16 +187,15 @@ def main():
     if not raw_dir:
         parser.error("Impostare DATA_DIR o --data-dir")
     data_dir = Path(raw_dir).expanduser().resolve()
-    if not (data_dir / "panel").is_dir():
-        parser.error("Cartella panel non trovata: controllare DATA_DIR")
-    with (data_dir / "panel/pc-monitor.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0
-        if args.smart_device:
-            return smart(data_dir, args.smart_device, args.sudo_smart)
-        return sample(data_dir, config, args.notify)
+    if not data_dir.is_dir():
+        parser.error("DATA_DIR non trovata")
+    try:
+        return run_monitor(data_dir, config, args)
+    except PermissionError:
+        parser.exit(2, f"Permessi insufficienti in {data_dir / 'pc-monitor'}. "
+                    "Prepara solo questa cartella per l'utente del progetto (docs/stato-pc.md).\n")
+    except OSError as exc:
+        parser.exit(2, f"Monitor host: {exc}\n")
 
 
 if __name__ == "__main__":

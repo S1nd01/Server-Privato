@@ -200,8 +200,8 @@ def snapshot():
             "cpu": {"model": model, "logical_cores": os.cpu_count(), "percent": cpu, "load": list(os.getloadavg())},
             "uptime_seconds": uptime, "memory": memory(), "power": power(),
             "temperatures": temperatures(), "fans": fans(), "disks": disks(),
-            "monitor": read_report(Path("/data/panel/pc-monitor-report.json"), 300),
-            "smart": read_report(Path("/data/panel/pc-smart-report.json"), 172800),
+            "monitor": read_report(Path("/data/datadir/pc-monitor/report.json"), 300),
+            "smart": read_report(Path("/data/datadir/pc-monitor/smart.json"), 172800),
         }
         _cached_at = now
         return _cached

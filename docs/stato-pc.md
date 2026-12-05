@@ -25,7 +25,7 @@ La suite browser verifica la navigazione e la visualizzazione di dati di prova. 
 
 ## Monitor host facoltativo
 
-Eseguire come utente del progetto (non root). Lo script legge DATA_DIR da .env; non esegue il contenuto del file, non usa Docker e non modifica i servizi.
+Eseguire come utente del progetto (non root). Lo script legge DATA_DIR da .env; non esegue il contenuto del file, non usa Docker e non modifica i servizi. Crea `DATA_DIR/pc-monitor` con permessi 0700, separata da `panel` (database degli account). Il backend legge i report attraverso il mount esistente `/data/datadir:ro`. Non cambiare i permessi di panel. Se DATA_DIR non è scrivibile, creare solo la nuova directory con `sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /percorso/effettivo/data/pc-monitor` dopo aver verificato il percorso. I report precedenti in panel non vengono utilizzati; basta generare nuovi report. Ricostruire il backend dopo l'aggiornamento.
 
     python3 src/scripts/pc-monitor.py
     python3 src/scripts/pc-monitor.py --notify

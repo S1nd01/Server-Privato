@@ -41,3 +41,21 @@ def test_report_expiry(tmp_path):
     assert monitor.host.read_report(p, 300) is None
     monitor.save(p, {"timestamp": monitor.time.time(), "notifications_enabled": True})
     assert monitor.host.read_report(p, 300)["notifications_enabled"] is True
+
+
+def test_monitor_without_writing_panel(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    panel = tmp_path / "panel"
+    panel.mkdir(mode=0o500)
+    try:
+        args = SimpleNamespace(smart_device=[], sudo_smart=False, notify=False)
+        monkeypatch.setattr(monitor.host, "power", lambda: {"ac_online": True, "batteries": []})
+        monkeypatch.setattr(monitor.host, "temperatures", lambda: [])
+        monkeypatch.setattr(monitor.host, "fans", lambda: [])
+        assert monitor.run_monitor(tmp_path, {}, args) == 0
+        assert list(panel.iterdir()) == []
+        report = tmp_path / "pc-monitor/report.json"
+        assert monitor.host.read_report(report, 300)["power"]["ac_online"] is True
+        assert (report.parent.stat().st_mode & 0o777) == 0o700
+    finally:
+        panel.chmod(0o700)
