@@ -26,7 +26,7 @@ L'API non crea, rimuove o riconfigura container.
 
 - GET /api/core: inventario, conflitti, ultimo lavoro
 - GET /api/core/plan/{target}: piano senza effetti (target = id modulo oppure eco)
-- POST /api/core/switch/{target}: 202 con conferma booleana true; un lavoro alla volta
+- POST /api/core/switch/{target}: 202 con conferma booleana true e plan_id ricevuto dal piano; un lavoro alla volta. Se l'inventario cambia, ripetere l'anteprima
 - Tutte le rotte richiedono l'amministratore, ereditano l'autenticazione e le protezioni del pannello.
 - In modalità esclusiva le vecchie azioni sui moduli e le vecchie modalità sono bloccate.
 - Stato del lavoro in data/panel/core-transition.json; stopped.txt conserva gli arresti intenzionali.

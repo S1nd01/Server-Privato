@@ -14,6 +14,7 @@ from app import desired
 class Container:
     def __init__(self, name, status, calls):
         self.name = name
+        self.id = name + '-id'
         self.status = status
         self.calls = calls
         self.labels = {"com.docker.compose.project": "homeserver"}
@@ -124,3 +125,54 @@ def test_interrupted_job_not_replayed(docker, monkeypatch):
     core.recover()
     assert core.read_job()["state"] == "interrupted"
     assert not docker[2]
+
+
+def test_changed_plan_refused_before_any_stop(docker):
+    client, containers, calls = docker
+    old = core.plan(core.inventory(client), "download")["plan_id"]
+    containers["jellyfin"].status = "running"
+    with pytest.raises(HTTPException) as exc:
+        core.execute(client, "download", old)
+    assert exc.value.status_code == 409
+    assert not calls
+
+
+def test_persistence_failure_prevents_start(docker, monkeypatch):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    monkeypatch.setattr(desired, "_write", Mock(side_effect=OSError("disk")))
+    with pytest.raises(OSError):
+        core.execute(client, "download")
+    assert calls == [("stop", "jellyfin")]
+
+
+def test_admin_api_preview_switch_and_guards(docker, monkeypatch):
+    from app import accounts, main
+    from fastapi.testclient import TestClient
+
+    client, containers, calls = docker
+    monkeypatch.setattr(core, "get_client", lambda: client)
+    monkeypatch.setattr(accounts, "admin_exists", lambda: True)
+    monkeypatch.setattr(accounts, "current", lambda token: None)
+    monkeypatch.delenv("CORE_EXCLUSIVE_ENABLED", raising=False)
+    api = TestClient(main.app)
+    assert api.get("/api/core").status_code == 401
+    monkeypatch.setattr(accounts, "current", lambda token: {"id": 2, "username": "standard", "role": "standard"})
+    assert api.get("/api/core").status_code == 403
+    monkeypatch.setattr(accounts, "current", lambda token: {"id": 1, "username": "admin", "role": "admin"})
+    assert api.get("/api/core").json()["enabled"] is False
+    preview = api.get("/api/core/plan/download").json()
+    body = {"confirm": True, "plan_id": preview["plan_id"]}
+    headers = {"X-HomeServer-Request": "1"}
+    assert api.post("/api/core/switch/download", json=body, headers=headers).status_code == 409
+    monkeypatch.setenv("CORE_EXCLUSIVE_ENABLED", "1")
+    assert api.post("/api/core/switch/download", json=body).status_code == 403
+    assert api.post("/api/core/switch/download", json={**body, "confirm": False}, headers=headers).status_code == 409
+    assert api.post("/api/core/switch/download", json={**body, "plan_id": "0"*64}, headers=headers).status_code == 409
+    assert api.post("/api/services/jellyfin/start", headers=headers).status_code == 409
+    assert not calls
+    assert api.post("/api/core/switch/download", json=body, headers=headers).status_code == 202
+    status = api.get("/api/core").json()
+    assert status["active"] == ["download"]
+    assert status["last_job"]["state"] == "completed"
+    assert not status["busy"]

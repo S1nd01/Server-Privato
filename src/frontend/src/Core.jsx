@@ -47,7 +47,7 @@ export default function CorePage() {
       const start = plan.start.join(", ") || "nessuno";
       if (!window.confirm("Arresto: " + stop + "\nAvvio/mantenimento: " + start +
           "\nVerifica che download, streaming, sincronizzazioni e altre attività siano terminate. Procedere?")) return;
-      await api("/core/switch/" + target, { method: "POST", json: { confirm: true } });
+      await api("/core/switch/" + target, { method: "POST", json: { confirm: true, plan_id: plan.plan_id } });
       await refresh();
     } catch (e) {
       setError(e.message);

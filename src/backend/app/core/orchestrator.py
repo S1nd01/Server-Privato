@@ -1,4 +1,5 @@
 """Pilota esclusivo: una transizione esplicita, senza creazione o rimozione di container."""
+import hashlib
 import json
 import logging
 import os
@@ -10,7 +11,7 @@ import uuid
 
 from docker.errors import DockerException, NotFound
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from .. import backup, desired
 from ..auth import require_admin
@@ -106,17 +107,18 @@ def plan(containers, target):
     for name in stop + start:
         if containers[name].status not in INACTIVE | {"running", "restarting"}:
             raise HTTPException(409, f"Stato non gestibile di {name}: {containers[name].status}")
+    signature = json.dumps([target, sorted((n, c.id, c.status) for n, c in containers.items())],
+                           separators=(",", ":"))
     return {"target": target, "stop": [n for n in stop if containers[n].status not in INACTIVE],
-            "keep_stopped": stop, "start": start}
+            "keep_stopped": stop, "start": start,
+            "plan_id": hashlib.sha256(signature.encode()).hexdigest()}
 
 
 def remember(name, action):
-    desired.record([name], action)
-    if (name in desired.read()) != (action == "stop"):
-        raise RuntimeError(f"Stato persistente non salvato per {name}")
+    desired.record_strict([name], action)
 
 
-def wait_running(container, timeout=60):
+def wait_running(container, timeout=180):
     deadline = time.monotonic() + timeout
     while True:
         container.reload()
@@ -128,7 +130,7 @@ def wait_running(container, timeout=60):
         time.sleep(1)
 
 
-def execute(client, target):
+def execute(client, target, expected_plan=None):
     """Preflight completo, arresto in ordine inverso e verifica prima dell'avvio.
     Un errore interrompe la sequenza; non si riavviano automaticamente altri moduli.
     """
@@ -138,6 +140,8 @@ def execute(client, target):
             raise HTTPException(409, "Backup in corso o non in stato sicuro")
         containers = inventory(client)
         p = plan(containers, target)
+        if expected_plan is not None and p["plan_id"] != expected_plan:
+            raise HTTPException(409, "Il piano è cambiato: consultalo e confermalo di nuovo")
         for name in p["keep_stopped"]:
             c = containers[name]
             c.reload()
@@ -149,8 +153,11 @@ def execute(client, target):
             remember(name, "stop")
         # Verifica di nuovo anche i container eventualmente comparsi durante l'arresto.
         containers = inventory(client)
-        if plan(containers, target)["stop"]:
+        rechecked = plan(containers, target)
+        if rechecked["stop"]:
             raise RuntimeError("Un altro modulo è ancora attivo: avvio annullato")
+        if rechecked["start"] != p["start"]:
+            raise RuntimeError("L'inventario del modulo è cambiato durante l'arresto")
         for name in p["start"]:
             c = containers[name]
             c.reload()
@@ -160,19 +167,18 @@ def execute(client, target):
             remember(name, "start")
         result = describe(inventory(client))
         active = [m["id"] for m in result if m["active"]]
-        if active != ([] if target == "eco" else [target]):
+        if (active != ([] if target == "eco" else [target])
+                or (target != "eco" and not any(m["id"] == target and m["running"] for m in result))):
             raise RuntimeError("Stato finale non esclusivo: controllare i moduli")
         return result
 
 
 def run_transition(job):
     try:
-        execute(get_client(), job["target"])
+        execute(get_client(), job["target"], job["plan_id"])
         job = {**job, "state": "completed"}
     except HTTPException as exc:
         job = {**job, "state": "failed", "error": str(exc.detail)}
-    except backup.Busy:
-        job = {**job, "state": "failed", "error": "Archivio di backup occupato"}
     except Exception:
         LOG.exception("Transizione Core non riuscita")
         job = {**job, "state": "failed", "error": "Transizione interrotta. Verifica lo stato reale dei container e i log del backend."}
@@ -206,6 +212,7 @@ def preview(target: str):
 
 class Confirmation(BaseModel):
     confirm: StrictBool = False
+    plan_id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 @router.post("/switch/{target}", status_code=202)
@@ -217,8 +224,11 @@ def switch(target: str, body: Confirmation, background: BackgroundTasks):
     if not LOCK.acquire(blocking=False):
         raise HTTPException(409, "Transizione già in corso")
     try:
-        plan(current_inventory(), target)
-        job = {"id": uuid.uuid4().hex, "target": target, "state": "running", "started_at": time.time()}
+        p = plan(current_inventory(), target)
+        if p["plan_id"] != body.plan_id:
+            raise HTTPException(409, "Il piano è cambiato: consultalo e confermalo di nuovo")
+        job = {"id": uuid.uuid4().hex, "target": target, "plan_id": body.plan_id,
+               "state": "running", "started_at": time.time()}
         write_job(job)
         background.add_task(run_transition, job)
         return job
