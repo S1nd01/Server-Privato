@@ -1,7 +1,61 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatBytes, formatDuration } from "./api.js";
 
+function HttpDownloads() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true, busy = false;
+    async function refresh() {
+      if (!alive || busy || document.hidden) return;
+      busy = true;
+      try {
+        const value = await api("/downloads/http");
+        if (alive) { setData(value); setError(""); }
+      } catch (e) {
+        if (alive) { setData(null); setError(e.message); }
+      } finally { busy = false; }
+    }
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
+  const host = location.hostname;
+  const url = host.endsWith(".ts.net") ? "https://" + host + ":5800/" : null;
+  return <section className="core-module">
+    <h3>Download HTTP · JDownloader 2</h3>
+    <p>Motore separato da qBittorrent: seleziona Download HTTP dalla pagina Moduli.</p>
+    {error && <p role="alert">{error}</p>}
+    <p role="status">Container: {data?.state || "non verificato"}</p>
+    <p>Archivio: <code>data/media/downloads/jdownloader</code></p>
+    <p>Internet: connessione diretta, non protetta da una VPN di uscita. Tailscale cifra l'accesso alla GUI.</p>
+    {data?.vpn_required && <p role="alert">VPN obbligatoria: l'avvio di questo motore è bloccato.</p>}
+    <p><a href="#/core">Gestisci attivazione da Moduli</a> · <a href="#/storage">Storage Manager</a></p>
+    {data?.running && url && <p><a href={url} target="_blank" rel="noopener noreferrer">Apri stato download e gestione JDownloader ↗</a></p>}
+    {!url && <p>Apri HomeServer dal suo indirizzo HTTPS Tailscale per accedere alla GUI.</p>}
+    <p>La vista nativa mostra coda, progressi, velocità, tempo residuo ed errori. Il pannello non ricava percentuali dal filesystem. Accedi con l'account JDownloader dedicato.</p>
+    <details>
+      <summary>Prima configurazione</summary>
+      <p>In Eco: <code>python3 src/scripts/core-admin.py prepare download_http --apply</code></p>
+      <p>Prima di aggiungere contenuti autorizzati, imposta /output come directory, disattiva estrazione automatica e avvio automatico; limita download simultanei a 1 e controlla spazio e temperatura.</p>
+      <p>Nessun account MyJDownloader necessario. Nessuna porta del router da aprire.</p>
+    </details>
+  </section>;
+}
+
 export default function DownloadsPage() {
+  const [engine, setEngine] = useState("torrent");
+  return <section className="core-page">
+    <h2>Download Center</h2>
+    <div role="group" aria-label="Motore download">
+      <button type="button" aria-pressed={engine === "torrent"} onClick={() => setEngine("torrent")}>qBittorrent</button>{" "}
+      <button type="button" aria-pressed={engine === "http"} onClick={() => setEngine("http")}>JDownloader 2</button>
+    </div>
+    {engine === "http" ? <HttpDownloads/> : <TorrentDownloads/>}
+  </section>;
+}
+
+function TorrentDownloads() {
   const [data, setData] = useState(null);
   const [vpn, setVpn] = useState(null);
   const [vpnError, setVpnError] = useState("");
@@ -45,7 +99,7 @@ export default function DownloadsPage() {
   const disabled = busy || !!pollError || !data;
   const networkDisabled = disabled || !vpn?.traffic_allowed || !!vpnError;
   return <section className="core-page">
-    <h2>Download Center</h2>
+    <h3>qBittorrent</h3>
     <p>Download personali · qBittorrent 5 · nessuna modifica ai torrent di altre categorie.</p>
     <p>Attiva Download automatici dalla pagina Moduli. I magnet vengono aggiunti in stato fermo: avviali manualmente.</p>
     <article className="core-module">

@@ -370,3 +370,23 @@ def test_vpn_status_admin_and_no_secrets(docker, monkeypatch):
     response = api.get("/api/vpn")
     assert response.status_code == 200 and response.json()["state"] == "stopped"
     assert "synthetic-secret" not in response.text
+
+
+def test_http_download_is_exclusive(docker):
+    client, containers, calls = docker
+    for name in MODULES["download"].containers:
+        containers[name].status = "running"
+    result = core.execute(client, "download_http")
+    assert calls == ([("stop", n) for n in reversed(MODULES["download"].containers)]
+                     + [("start", "jdownloader")])
+    assert [m["id"] for m in result if m["active"]] == ["download_http"]
+
+
+def test_http_download_refused_with_required_vpn(docker, monkeypatch):
+    client, containers, calls = docker
+    containers["jellyfin"].status = "running"
+    monkeypatch.setenv("CORE_REQUIRE_DOWNLOAD_VPN", "1")
+    with pytest.raises(HTTPException) as exc:
+        core.execute(client, "download_http")
+    assert exc.value.status_code == 409
+    assert not calls

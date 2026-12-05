@@ -93,6 +93,7 @@ Questi percorsi sono relativi a `DATA_DIR`:
 - `seerr/config`, `radarr/config`, `sonarr/config`, `prowlarr/config`, `qbittorrent/config`, `recyclarr/config`, `maintainerr`, `bazarr/config`.
 - `kuma`, `ntfy`, `beszel/data`, `unmanic/config`, `panel`, `tailscale` (identità e indirizzo del server nella tailnet).
 - `syncthing`, `romm/assets`, `romm/config`, `copyparty/cfg`.
+- `jdownloader/config/cfg`, `jdownloader/config/webauth-htpasswd` (coda, configurazione, account web; non i download o il programma).
 
 La libreria foto esterna viene inclusa quando è disponibile. Film, serie, download, ROM, Portainer e Diun sono esclusi.
 Miniature, video convertiti, registri e locandine di Radarr/Sonarr sono esclusi (si rigenerano).

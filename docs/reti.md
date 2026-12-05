@@ -67,3 +67,6 @@ Navidrome e music-bridge condividono la sola rete music (10.89.27.0/29) con Tail
 ### Foto e Film e serie
 
 photos-bridge (solo photos) e media-bridge (solo media) sono relay di consultazione con socket Unix distinti, montati in sola lettura dal backend. Nessun nuovo accesso TCP, porta host, mount di dati o Docker socket. Le interfacce Immich, Jellyfin e Seerr usano le porte e le regole Tailscale già esistenti.
+
+
+JDownloader 2: rete dedicata `jd` (10.89.28.0/29), condivide la rete solo con Tailscale. HTTPS Serve sulla porta 5800 verso il TLS locale del container; nessuna porta host o nuova rete del backend. Accesso Internet diretto, non un tunnel VPN.

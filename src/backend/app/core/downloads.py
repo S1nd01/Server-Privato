@@ -244,6 +244,25 @@ def check_disk(remaining=0):
         raise HTTPException(409, "Spazio insufficiente per il download e la riserva disco")
 
 
+@router.get("/http")
+def http_status():
+    """Only orchestration state; file progress lives in JDownloader's native GUI."""
+    from ..dockerutil import get_client
+    from docker.errors import DockerException, NotFound
+    try:
+        try:
+            c = get_client().containers.get("jdownloader")
+        except NotFound:
+            c = None
+        if c and c.labels.get("com.docker.compose.project") != os.environ.get("CORE_COMPOSE_PROJECT", "homeserver"):
+            raise HTTPException(409, "Container JDownloader estraneo al progetto.")
+    except DockerException:
+        raise HTTPException(503, "Stato JDownloader non disponibile.") from None
+    return {"state": c.status if c else "not_created", "running": bool(c and c.status == "running"),
+            "vpn_required": vpn.required(), "internet_vpn": False,
+            "save_path": "media/downloads/jdownloader", "port": 5800}
+
+
 @router.get("")
 def status():
     with LOCK:

@@ -137,6 +137,63 @@ def prepare_music_paths(cfg):
             raise RuntimeError(f"Permessi da verificare: {path}")
 
 
+def prepare_jdownloader_paths(cfg):
+    """Fixed bind roots, interactive bcrypt login; never overwrite credentials."""
+    import os
+    import re
+    import shutil
+    import stat
+    import tempfile
+    spec = cfg["services"]["jdownloader"]
+    env = spec["environment"]
+    uid, gid = int(env["USER_ID"]), int(env["GROUP_ID"])
+    if uid <= 0 or gid <= 0 or (uid, gid) != (os.getuid(), os.getgid()):
+        raise RuntimeError("Esegui prepare download_http come utente PUID:PGID, senza sudo.")
+    data = Path(cfg["services"]["backend"]["environment"]["HOST_DATA_DIR"])
+    if not data.is_absolute() or data.is_symlink() or not data.is_dir():
+        raise RuntimeError("DATA_DIR non valido.")
+    mounts = {v["target"]: Path(v["source"]) for v in spec["volumes"]}
+    expected = {"/config": data / "jdownloader/config", "/output": data / "media/downloads/jdownloader"}
+    if mounts != expected:
+        raise RuntimeError("Mount JDownloader non conformi.")
+    for path in expected.values():
+        current = data
+        for part in path.relative_to(data).parts:
+            current = current / part
+            if current.is_symlink():
+                raise RuntimeError("Link simbolico non ammesso nei percorsi JDownloader.")
+            current.mkdir(mode=0o700, exist_ok=True)
+            if not current.is_dir() or current.stat().st_uid != uid or not os.access(current, os.W_OK | os.X_OK):
+                raise RuntimeError(f"Permessi da verificare: {current}")
+    conf = expected["/config"]
+    conf.chmod(0o700)
+    password = conf / "webauth-htpasswd"
+    if password.is_symlink():
+        raise RuntimeError("Database autenticazione simbolico non ammesso.")
+    if not password.exists():
+        if not shutil.which("htpasswd"):
+            raise RuntimeError("Installa apache2-utils (sudo apt install apache2-utils), poi ripeti il prepare.")
+        if not sys.stdin.isatty():
+            raise RuntimeError("Prima configurazione: serve un terminale interattivo per la password JDownloader.")
+        fd, tmp = tempfile.mkstemp(prefix=".hs-webauth-", dir=conf)
+        os.close(fd)
+        try:
+            print("Crea una password lunga e univoca per l'account admin di JDownloader.")
+            subprocess.run(["htpasswd", "-B", "-c", tmp, "admin"], check=True)
+            os.chmod(tmp, 0o600)
+            os.link(tmp, password, follow_symlinks=False)
+        finally:
+            os.unlink(tmp)
+    fd = os.open(password, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "r") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
+            raise RuntimeError("Permessi del database autenticazione non sicuri.")
+        if not any(re.fullmatch(r"[^:\s]+:\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}", line.strip())
+                   for line in stream.read(65536).splitlines()):
+            raise RuntimeError("Database autenticazione privo di account bcrypt validi.")
+
+
 def vpn_services(cfg):
     services = cfg["services"]
     names = by_name(cfg)
@@ -260,6 +317,13 @@ def main():
             if args.apply:
                 if args.module == "music":
                     prepare_music_paths(cfg)
+                if args.module == "download_http":
+                    require_inactive(inspect_known(cfg, MANAGED_NAMES | set(RETIRED_NAMES)))
+                    if str(cfg["services"]["backend"]["environment"].get("CORE_EXCLUSIVE_ENABLED")) != "1":
+                        raise RuntimeError("JDownloader richiede Core esclusivo.")
+                    if str(cfg["services"]["backend"]["environment"].get("CORE_REQUIRE_DOWNLOAD_VPN", "0")) != "0":
+                        raise RuntimeError("VPN Internet obbligatoria: JDownloader non ha un tunnel configurato.")
+                    prepare_jdownloader_paths(cfg)
                 run(command)
                 rows = inspect_known(cfg, MODULES[args.module].containers)
                 if set(rows) != set(names):

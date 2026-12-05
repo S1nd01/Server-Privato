@@ -59,6 +59,7 @@ SOURCES = [
     "navidrome/data",  # configurazioni, account, playlist; musica separata
     "seerr/config", "radarr/config", "sonarr/config", "prowlarr/config", "qbittorrent/config",
     "recyclarr/config", "maintainerr",
+    "jdownloader/config/cfg", "jdownloader/config/webauth-htpasswd",  # exclude code/cache/output
     "bazarr/config",    # impostazioni e cronologia dei sottotitoli
     "kuma",             # Uptime Kuma: monitor e notifiche
     "ntfy",             # utenti e argomenti (user.db); la cache dei messaggi e' esclusa sotto

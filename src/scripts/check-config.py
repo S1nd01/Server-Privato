@@ -211,7 +211,7 @@ for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
+                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
                      ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
@@ -232,6 +232,18 @@ for i, (a, sa) in enumerate(items):
     for b, sb in items[i + 1:]:
         check(not sa.overlaps(sb), f"subnet sovrapposte: {a} {sa} e {b} {sb}")
 
+jd = svc.get("jdownloader", {})
+check(nets_of("jdownloader") == {"jd"} and not jd.get("ports"), "JDownloader: rete dedicata e nessuna porta host")
+check(jd.get("restart") == "no" and jd.get("read_only") is True
+      and not jd.get("privileged") and jd.get("mem_limit") and jd.get("cpus"), "JDownloader: limiti e ciclo di vita Core")
+jenv = jd.get("environment") or {}
+check(all(str(jenv.get(k)) == v for k, v in {"WEB_AUTHENTICATION":"1", "SECURE_CONNECTION":"1", "VNC_LOCALHOST_ONLY":"1", "WEB_TERMINAL":"0", "WEB_FILE_MANAGER":"0"}.items()), "JDownloader: GUI autenticata TLS, niente VNC remoto o shell")
+jmounts = {v["target"]: v for v in jd.get("volumes") or []}
+check(set(jmounts) == {"/config", "/output"} and
+      jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
+      jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
+      all(v.get("bind", {}).get("create_host_path") is False for v in jmounts.values()), "JDownloader: solo due mount dedicati")
+check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy") == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
 # Il bridge è l'unico intermediario applicativo: nessuna nuova rete del backend.
 bridge = svc.get("download-bridge", {})
 check(nets_of("download-bridge") == {"arr"}, "Download bridge: solo rete arr")

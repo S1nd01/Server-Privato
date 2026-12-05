@@ -95,6 +95,15 @@ SERVICES = {
         "scheme": "http",
         "url_port": None,  # piu' interfacce, nessun link unico: porte in docs/seerr.md e docs/bazarr.md
     },
+    "jdownloader": {
+        "name": "JDownloader 2",
+        "description": "Download HTTP/HTTPS autorizzati, GUI privata via Tailscale",
+        "containers": ["jdownloader"],
+        "scheme": "https",
+        "url_port": 5800,
+        "ts_only": True,
+        "compose_profile": "jdownloader",
+    },
     # Scambio di file tra i dispositivi di casa (docs/scambio-file.md): condivide solo la cartella data/scambio
     "scambio": {
         "name": "Scambio file",

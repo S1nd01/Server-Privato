@@ -36,7 +36,7 @@ def enabled():
 def guard_legacy(sid=None):
     if sid in RETIRED_GROUPS:
         raise HTTPException(404, "Servizio ritirato dal Core")
-    if vpn.required() and (sid is None or sid == "download"):
+    if vpn.required() and (sid is None or sid in {"download", "jdownloader"}):
         raise HTTPException(409, "VPN obbligatoria: usa la pagina Moduli del Core.")
     if enabled() and (sid is None or sid in MANAGED_GROUPS):
         raise HTTPException(409, "Modalità esclusiva: usa la pagina Moduli del Core.")
@@ -116,6 +116,8 @@ def plan(containers, target):
             raise HTTPException(409, "Modulo non predisposto: " + ", ".join(missing))
     if target == "download":
         vpn.require_preflight(containers)
+    if target == "download_http" and vpn.required():
+        raise HTTPException(409, "VPN Internet obbligatoria: JDownloader non è collegato a Gluetun. Tailscale protegge solo l'accesso remoto.")
     stop = [n for sid, m in MODULES.items() if sid != target
             for n in reversed(m.containers) if n in containers]
     # Eventuali vecchi Plex/RomM sono inclusi nel piano di arresto, mai in avvio.

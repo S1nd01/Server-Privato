@@ -181,3 +181,8 @@ API Storage in sola lettura, file importati localmente da Eco, riserva
 filesystem e integrazione Restic. La copia verificata non cancella la
 sorgente e non è un destinatario automatico dell'Event Bus. Guida:
 [Storage Manager](storage.md), [Restic](restic.md).
+
+
+## Download HTTP
+
+Il sottoprofilo `download_http` (JDownloader 2) è esclusivo rispetto a Download automatici. Vedi [JDownloader](jdownloader.md). Budget RAM 1280 MiB; GUI solo Tailscale HTTPS; policy VPN obbligatoria blocca l'avvio diretto.

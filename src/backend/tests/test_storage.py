@@ -13,7 +13,7 @@ spec.loader.exec_module(imp)
 
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
-    for rel in ("media/downloads/hs-personal", "media/Film", "media/Serie TV", "music", "scambio/Videogiochi", "scambio/Installer"):
+    for rel in ("media/downloads/hs-personal", "media/downloads/jdownloader", "media/Film", "media/Serie TV", "music", "scambio/Videogiochi", "scambio/Installer"):
         (tmp_path / rel).mkdir(parents=True)
     monkeypatch.setattr(storage, "DATA", tmp_path)
     return tmp_path
@@ -116,3 +116,15 @@ def test_copy_identity_sudo_requires_matching_nonroot(monkeypatch):
     monkeypatch.setenv("SUDO_GID", "1234")
     monkeypatch.setattr(imp.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="example"))
     assert imp.copy_identity(cfg) == (1234, 1234, "example")
+
+
+def test_http_source_is_scoped(tree):
+    source = tree / imp.SOURCES["http"] / "official.zip"
+    source.write_bytes(b"synthetic authorized package")
+    assert storage.entries("http_downloads", 50)["entries"][0]["name"] == source.name
+    with pytest.raises(FileNotFoundError):
+        imp.copy_file(tree, "games", source.name, 0, True)
+    result = imp.copy_file(tree, "games", source.name, 0, True, source="http")
+    assert (tree / result["destination"]).read_bytes() == source.read_bytes()
+    with pytest.raises(ValueError):
+        imp.copy_file(tree, "games", source.name, 0, True, source="../other")

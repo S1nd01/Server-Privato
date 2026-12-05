@@ -92,7 +92,7 @@ export default function StoragePage() {
       <h3>Cartelle e importazione</h3>
       <p>{data.roots.filter(r => !r.available).map(r=>r.label).join(" · ") || "Tutte le cartelle configurate sono accessibili"}{data.roots.some(r=>!r.available) && " (non disponibili)"}</p>
       <label>Libreria <select value={root} onChange={e=>setRoot(e.target.value)}>
-        {data.roots.filter(r=>["downloads","films","series","music","files","games","installers"].includes(r.id)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}
+        {data.roots.filter(r=>["downloads","http_downloads","films","series","music","files","games","installers"].includes(r.id)).map(r=><option key={r.id} value={r.id}>{r.label}</option>)}
       </select></label>
       {entryError && <p role="alert">{entryError}</p>}
       {entries && <><ul>{entries.entries.map(e=><li key={e.name}>{e.name} · {e.directory ? "Cartella" : formatBytes(e.bytes)}</li>)}</ul>{entries.truncated && <p>Elenco limitato, usa il terminale per il resto.</p>}</>}

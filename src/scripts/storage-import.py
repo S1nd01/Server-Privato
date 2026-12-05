@@ -24,6 +24,7 @@ TARGETS = {"games": ("scambio/Videogiochi", PACKAGE_EXTENSIONS),
            "series": ("media/Serie TV", {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v"}),
            "music": ("music", {".flac", ".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aac", ".alac"})}
 SOURCE = "media/downloads/hs-personal"
+SOURCES = {"torrent": SOURCE, "http": "media/downloads/jdownloader"}
 CHUNK = 1024 * 1024
 
 
@@ -40,7 +41,9 @@ def open_dir(root, parts):
         raise
 
 
-def copy_file(data_dir, destination, relative, reserve, apply=False):
+def copy_file(data_dir, destination, relative, reserve, apply=False, source="torrent"):
+    if source not in SOURCES:
+        raise ValueError("Origine non valida.")
     if destination not in TARGETS:
         raise ValueError("Destinazione non valida.")
     parts = relative.split("/")
@@ -54,7 +57,7 @@ def copy_file(data_dir, destination, relative, reserve, apply=False):
     src = dst = inp = out = None
     temporary = None
     try:
-        src = open_dir(root, SOURCE.split("/") + parts[:-1])
+        src = open_dir(root, SOURCES[source].split("/") + parts[:-1])
         dst = open_dir(root, target.split("/"))
         inp = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src)
         before = os.fstat(inp)
@@ -140,14 +143,15 @@ def drop_copy_privileges(identity):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", choices=sorted(TARGETS))
-    parser.add_argument("relative", help="Percorso relativo a media/downloads/hs-personal")
+    parser.add_argument("relative", help="Percorso relativo alla cartella di download selezionata")
+    parser.add_argument("--source", choices=sorted(SOURCES), default="torrent", help="torrent: hs-personal; http: JDownloader")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--confirm-completed", action="store_true", help="conferma che il torrent è completo e fermo")
     parser.add_argument("--authorized", action="store_true", help="conferma il diritto di copiare e trasferire il pacchetto")
     args = parser.parse_args()
     if args.apply and not args.confirm_completed:
-        parser.error("--apply richiede --confirm-completed: verifica il torrent nel Download Center prima di Eco")
-    if args.apply and args.destination in {"games", "installers"} and not args.authorized:
+        parser.error("--apply richiede --confirm-completed: verifica il download completo e fermo prima di Eco")
+    if args.apply and (args.destination in {"games", "installers"} or args.source == "http") and not args.authorized:
         parser.error("Per importare pacchetti serve --authorized: copia solo software che hai diritto di trasferire.")
     try:
         cfg = admin.config()
@@ -167,7 +171,7 @@ def main():
             admin.require_local_backup_idle()
             admin.require_inactive(admin.inspect_known(cfg, admin.MANAGED_NAMES | set(admin.RETIRED_NAMES)))
             drop_copy_privileges(identity)
-            result = copy_file(data_dir, args.destination, args.relative, reserve * 1024**3, args.apply)
+            result = copy_file(data_dir, args.destination, args.relative, reserve * 1024**3, args.apply, args.source)
             print("Importazione verificata:" if args.apply else "Anteprima (nessuna modifica):", result)
             print("L'originale resta nei download.")
             if args.apply:

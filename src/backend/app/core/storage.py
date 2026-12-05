@@ -23,6 +23,7 @@ BLOCK = Path("/sys/class/block")
 ROOTS = {
     "data": ("Dati", ""),
     "downloads": ("Download personali", "media/downloads/hs-personal"),
+    "http_downloads": ("Download HTTP", "media/downloads/jdownloader"),
     "films": ("Film", "media/Film"),
     "series": ("Serie TV", "media/Serie TV"),
     "music": ("Musica", "music"),
@@ -109,7 +110,7 @@ def status():
 @router.get("/entries/{root}")
 def entries(root: str, limit: int = Query(50, ge=1, le=100)):
     # No generic DATA root browsing (credentials, internal config).
-    if root not in {"downloads", "films", "series", "music", "files", "games", "installers"}:
+    if root not in {"downloads", "http_downloads", "films", "series", "music", "files", "games", "installers"}:
         raise HTTPException(404, "Libreria non disponibile")
     path = DATA / ROOTS[root][1]
     if not safe_dir(path):
