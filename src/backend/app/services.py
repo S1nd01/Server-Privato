@@ -81,7 +81,7 @@ SERVICES = {
         "description": "Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, FlareSolverr e Recyclarr: scaricano ciò che chiedi in Seerr. Con la VPN attiva, anche gluetun",
         # gluetun (VPN di qBittorrent, compose.vpn.yml, docs/vpn.md) PRIMA di qBittorrent: ne condivide la rete, quindi deve partire per primo.
         # Se la VPN non e' attiva il container non esiste e il pannello lo ignora (optional).
-        "containers": ["gluetun", "qbittorrent", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
+        "containers": ["gluetun", "qbittorrent", "download-bridge", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
         "optional": ["gluetun"],
         "scheme": "http",
         "url_port": None,  # piu' interfacce, nessun link unico: porte in docs/seerr.md e docs/bazarr.md

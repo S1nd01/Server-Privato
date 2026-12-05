@@ -55,3 +55,7 @@ con il socket Docker, le cartelle di `sync-env.sh`, `stats.py` e `backup.py` all
 Le subnet sono fisse (`10.89.10.0` - `10.89.19.0`) per un motivo: senza, Docker le sceglie da solo e, dopo una quindicina di reti, comincia a usare
 `192.168.x.x`, cioè quella di casa. Se una coincide con una tua rete, cambia la subnet in `compose.yaml` e ricrea le reti (`docker compose down && docker compose up -d`).
 `homeserver_dns` (`10.89.53.0/28`) ha indirizzi fissi per Unbound; vedi [unbound.md](unbound.md).
+
+### Download Center
+
+Il container download-bridge sta solo in arr, senza porte pubblicate e senza socket Docker. Il backend resta sulle proprie reti e raggiunge un socket Unix applicativo dedicato nel volume download_bridge_socket (mount in sola lettura dal backend). Il relay accetta soltanto un elenco chiuso di endpoint HTTP di qBittorrent, non è un proxy generico. Con compose.vpn.yml il nome qbittorrent continua a risolvere Gluetun.

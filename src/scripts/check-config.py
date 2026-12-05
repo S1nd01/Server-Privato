@@ -232,6 +232,20 @@ for i, (a, sa) in enumerate(items):
     for b, sb in items[i + 1:]:
         check(not sa.overlaps(sb), f"subnet sovrapposte: {a} {sa} e {b} {sb}")
 
+# Il bridge è l'unico intermediario applicativo: nessuna nuova rete del backend.
+bridge = svc.get("download-bridge", {})
+check(nets_of("download-bridge") == {"arr"}, "Download bridge: solo rete arr")
+check(not bridge.get("ports") and bridge.get("read_only") is True
+      and "ALL" in (bridge.get("cap_drop") or []), "Download bridge: niente porte, rootfs sola lettura, cap_drop ALL")
+bmounts = bridge.get("volumes") or []
+check(len(bmounts) == 2 and any(v.get("source") == "download_bridge_socket"
+      and v.get("target") == "/run/download-bridge" and not v.get("read_only") for v in bmounts),
+      "Download bridge: solo codice e socket applicativo")
+backend_mounts = svc["backend"].get("volumes") or []
+check(any(v.get("source") == "download_bridge_socket" and v.get("target") == "/run/download-bridge"
+      and v.get("read_only") is True for v in backend_mounts), "Backend: socket applicativo in mount sola lettura")
+check(all(n in {"backend", "download-bridge"} or not any(v.get("source") == "download_bridge_socket"
+      for v in spec.get("volumes") or []) for n, spec in svc.items()), "Socket applicativo condiviso solo da backend e bridge")
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
 LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR
