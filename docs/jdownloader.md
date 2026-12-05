@@ -76,3 +76,7 @@ esclusivo, rifiuto policy VPN, storage, build. Il primo avvio reale e
 l'accesso TLS attraverso la tailnet vanno verificati sul server.
 
 La CI include anche un avvio reale con immagine fissata, verifica del processo Java, endpoint TLS e presenza dell'account di test; non autentica un browser nella tailnet e non prova un download reale.
+
+## File Hosting Manager
+
+La terza scheda di Download Center analizza localmente nel browser fino a 50 URL (uno per riga), distingue magnet v1, indirizzi con possibile file diretto e pagine web, indica il dominio, elimina duplicati esatti e segnala errori di formato. La compatibilità del plugin e la disponibilità reale non sono deducibili dall’URL; verificarle nella UI nativa di JDownloader. Il pannello non visita URL, non risolve redirect, non invia link al backend, non archivia le liste, non scarica o avvia moduli. Per contenuti autorizzati è possibile copiare gli indirizzi HTTP(S) validi dopo conferma esplicita, quindi usare LinkGrabber in JDownloader. La diagnostica è una guida manuale, non legge i log del motore. Nessun nuovo endpoint, porta, credenziale, relay o privilegio. Il digest OCI multiarchitettura nella configurazione predefinita consente al runtime di selezionare la variante nativa; eventuali override esistenti in .env restano invariati.
