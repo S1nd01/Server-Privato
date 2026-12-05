@@ -66,7 +66,8 @@ export default function CorePage() {
     <h2>HomeServer Core</h2>
     <p>{data.enabled ? "Pilota esclusivo attivo" : "Pilota in sola lettura (abilitazione dal server)"}</p>
     <p>Servizi esclusi dalla commutazione: {data.unmanaged.join(", ")}.</p>
-    {data.conflict && <p role="alert">Più moduli attivi. Scegli un modulo o Eco dopo aver verificato le attività in corso.</p>}
+    {data.conflict && <p role="alert">Conflitto tra moduli attivi. Scegli un modulo o Eco dopo aver verificato le attività in corso.</p>}
+    {!!data.retired_active?.length && <p role="alert">Container ritirati ancora attivi: {data.retired_active.join(", ")}. Il prossimo piano li include nell'arresto.</p>}
     {error && <p role="alert">{error}</p>}
     {pollError && <p role="alert">Inventario non aggiornato: {pollError}</p>}
     {telemetry && policy && <section className="core-module">

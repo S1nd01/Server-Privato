@@ -9,8 +9,8 @@ MIB = 1024 ** 2
 GIB = 1024 ** 3
 # Margini iniziali per l'avvio dell'intero gruppo, da calibrare sul server.
 BUDGET_MIB = {
-    "download": 2048, "photos": 3072, "media": 1536, "plex": 1024,
-    "gaming": 1536, "files": 256, "conversion": 768, "compression": 1024,
+    "download": 2048, "photos": 3072, "media": 1536,
+    "files": 256, "conversion": 768, "compression": 1024,
 }
 
 

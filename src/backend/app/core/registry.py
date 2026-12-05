@@ -31,8 +31,6 @@ MODULES = {
     "photos": module("Foto e riconoscimento", ("immich", "immich-ml"),
                      ("immich_postgres", "immich_redis", "immich_machine_learning", "immich_server")),
     "media": module("Film e serie", ("jellyfin", "seerr", "maintainerr")),
-    "plex": module("Plex", ("plex",)),
-    "gaming": module("Gaming (RomM)", ("romm",)),
     "files": module("Scambio file", ("scambio",)),
     "conversion": module("Conversione file", ("convertx",)),
     "compression": module("Compressione video", ("compressione",)),
@@ -42,7 +40,10 @@ MANAGED_GROUPS = frozenset(g for m in MODULES.values() for g in m.groups)
 MANAGED_NAMES = frozenset(n for m in MODULES.values() for n in m.containers)
 # Servizi esclusi dalla commutazione: DNS, accesso, credenziali, sincronizzazione,
 # monitoraggio e manutenzione. Non diventano implicitamente dipendenze avviate.
-UNMANAGED_GROUPS = frozenset(SERVICES) - MANAGED_GROUPS
+# Ritirati dal nuovo Core, ma lasciati nel Compose legacy per non eliminare dati.
+RETIRED_GROUPS = frozenset({"plex", "romm"})
+RETIRED_NAMES = tuple(n for g in ("plex", "romm") for n in reversed(SERVICES[g]["containers"]))
+UNMANAGED_GROUPS = frozenset(SERVICES) - MANAGED_GROUPS - RETIRED_GROUPS
 
 if len(MANAGED_NAMES) != sum(len(m.containers) for m in MODULES.values()):
     raise ValueError("Un container non può appartenere a due moduli esclusivi")

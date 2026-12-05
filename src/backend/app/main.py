@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from . import access, accounts, backup, desired, login_history, stats, tailscale, host_status
 from .core import orchestrator
+from .core.registry import RETIRED_GROUPS
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
@@ -96,7 +97,7 @@ def _service_status(states: dict[str, str], sid: str) -> dict:
 
 
 def _get_or_404(sid: str):
-    if sid not in SERVICES:
+    if sid not in SERVICES or sid in RETIRED_GROUPS:
         raise HTTPException(404, f"Servizio sconosciuto: {sid}")
 
 
@@ -202,10 +203,10 @@ def list_services(request: Request):
         states = _snapshot(_client())
         return [
             {**_service_status(states, sid), "containers": [], "can_stop": False}
-            for sid in SERVICES if sid in granted
+            for sid in SERVICES if sid in granted and sid not in RETIRED_GROUPS
         ]
     states = _snapshot(_client())
-    return [_service_status(states, sid) for sid in SERVICES]
+    return [_service_status(states, sid) for sid in SERVICES if sid not in RETIRED_GROUPS]
 
 
 @app.get("/api/stats")
@@ -384,5 +385,5 @@ def apply_mode(mid: str):
     return {
         "mode": mid,
         "skipped": [n for n, r in results if r == "skipped"],
-        "services": [_service_status(states, sid) for sid in SERVICES],
+        "services": [_service_status(states, sid) for sid in SERVICES if sid not in RETIRED_GROUPS],
     }

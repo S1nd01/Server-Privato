@@ -102,3 +102,14 @@ policy: ripetere boot-policy dopo le manutenzioni. start.sh rifiuta l'avvio
 generale con CORE_EXCLUSIVE_ENABLED=1; Docker CLI e Portainer restano esterni
 alla protezione. Non è ancora una policy di provisioning da browser.
 La CI include un test Docker reale con container sintetici, senza i dati del server: verifica creazione selettiva, mancato avvio, idempotenza, rifiuto di un modulo attivo e restart=no.
+
+## Moduli ritirati
+
+Plex e Gaming (RomM) non sono più moduli del Core e non sono disponibili nel
+catalogo del pannello o nelle nuove assegnazioni utenti. Se i vecchi container
+esistono e sono attivi, il piano confermato Eco o di commutazione li arresta
+in ordine (RomM prima del suo database); boot-policy disabilita anche il loro
+riavvio automatico. I file, le librerie, i database, i vecchi profili Compose e
+le rotte Tailscale legacy restano intatti per un eventuale recupero: non usare
+i profili plex/romm, e non riavviare quei container da CLI/Portainer. Le rotte
+legacy non rendono raggiungibile un container fermo. Nessuna cancellazione.

@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src/backend"))
-from app.core.registry import MODULES, MANAGED_NAMES  # noqa: E402
+from app.core.registry import MODULES, MANAGED_NAMES, RETIRED_NAMES  # noqa: E402
 
 COMPOSE = ["docker", "compose", "--profile", "*"]
 ESSENTIAL = ("docker-gate", "backend", "frontend", "tailscale", "unbound", "pihole", "ntfy")
@@ -147,13 +147,13 @@ def main():
                 if set(final) != set(names) or any(row["restart"] != "no" for row in final.values()):
                     raise RuntimeError("Politica di riavvio non confermata.")
         elif args.action == "boot-policy":
-            rows = inspect_known(cfg, MANAGED_NAMES)
+            rows = inspect_known(cfg, MANAGED_NAMES | set(RETIRED_NAMES))
             require_inactive(rows)
             print("Container presenti e inattivi: " + (", ".join(rows) or "nessuno"))
             print("Imposta restart=no; non modifica i servizi essenziali.")
             if args.apply:
                 set_no_restart(rows)
-                final = inspect_known(cfg, MANAGED_NAMES)
+                final = inspect_known(cfg, MANAGED_NAMES | set(RETIRED_NAMES))
                 require_inactive(final)
                 if set(rows) != set(final) or any(row["restart"] != "no" for row in final.values()):
                     raise RuntimeError("Politica di riavvio non confermata.")

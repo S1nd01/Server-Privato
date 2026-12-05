@@ -70,9 +70,9 @@ def test_eco_never_starts(docker):
 def test_missing_target_does_not_stop_existing(docker):
     client, containers, calls = docker
     containers["jellyfin"].status = "running"
-    del containers["romm"]
+    del containers["copyparty"]
     with pytest.raises(HTTPException):
-        core.execute(client, "gaming")
+        core.execute(client, "files")
     assert not calls
 
 
@@ -208,3 +208,25 @@ def test_admission_after_stop_before_start(docker, monkeypatch):
     with pytest.raises(HTTPException):
         core.execute(client, "download")
     assert calls == [("stop", "jellyfin")]
+
+
+def test_retired_services_hidden_and_never_started(docker):
+    client, containers, calls = docker
+    assert "plex" not in MODULES and "gaming" not in MODULES
+    for name in ("plex", "romm", "romm-db"):
+        containers[name] = Container(name, "running", calls)
+    with pytest.raises(HTTPException) as exc:
+        core.plan(core.inventory(client), "gaming")
+    assert exc.value.status_code == 404
+    assert not calls
+    core.execute(client, "files")
+    assert calls == [("stop", "plex"), ("stop", "romm"), ("stop", "romm-db"), ("start", "copyparty")]
+    assert not any(n in core.UNMANAGED_GROUPS for n in ("plex", "romm"))
+
+
+def test_retired_legacy_api_rejected(monkeypatch):
+    from app import main
+    for sid in ("plex", "romm"):
+        with pytest.raises(HTTPException) as exc:
+            main._get_or_404(sid)
+        assert exc.value.status_code == 404
