@@ -100,15 +100,17 @@ def login():
         parsed = {}
     if status in (502, 503, 504):
         raise HTTPException(503, "Bridge attivo, ma qBittorrent non ancora raggiungibile.")
-    if status not in (200, 204) or "SID" not in parsed:
+    # 5.2 usa QBT_SID_<porta>; 5.0/5.1 usano SID. Conservare il nome restituito.
+    names = [name for name in parsed if re.fullmatch(r"SID|QBT_SID_[0-9]{1,5}", name)]
+    if status not in (200, 204) or len(names) != 1:
         _retry_after = time.monotonic() + 60
-        # Solo diagnostica strutturale: mai registrare risposta, username, cookie o password.
-        LOG.warning("Login download rifiutato: HTTP %s, cookie SID presente=%s", status, "SID" in parsed)
+        LOG.warning("Login download rifiutato: HTTP %s, cookie sessione valido=%s", status, len(names) == 1)
         raise HTTPException(503, f"Autenticazione qBittorrent non riuscita (HTTP {status}). Verifica credenziali e WebUI host.")
-    sid = parsed["SID"].value
+    name = names[0]
+    sid = parsed[name].value
     if not re.fullmatch(r"[A-Za-z0-9_+/=-]{1,256}", sid):
         raise HTTPException(502, "Sessione qBittorrent non valida")
-    _session = "SID=" + sid
+    _session = name + "=" + sid
     return _session
 
 

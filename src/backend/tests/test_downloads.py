@@ -159,3 +159,13 @@ def test_relay_unix_socket_and_fixed_destination(tmp_path, monkeypatch):
             server.server_close()
         for thread in threads:
             thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("status,name", [(200,"SID"), (204,"QBT_SID_8080")])
+def test_session_cookie_versions(monkeypatch, status, name):
+    monkeypatch.setattr(d, "_session", None)
+    monkeypatch.setattr(d, "_credential_version", None)
+    monkeypatch.setattr(d, "_retry_after", 0.0)
+    monkeypatch.setattr(d, "credentials", lambda: ({"username":"admin","password":"test-value"}, (1,1)))
+    monkeypatch.setattr(d, "exchange", lambda *a, **k: (status, b"", name+"=synthetic_session; Path=/; HttpOnly"))
+    assert d.login() == name+"=synthetic_session"

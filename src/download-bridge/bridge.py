@@ -80,9 +80,6 @@ class Handler(BaseHTTPRequestHandler):
         self.relay()
 
     def relay(self):
-        if not permitted(self.command, self.path):
-            self.send_error(403)
-            return
         try:
             lengths = self.headers.get_all("Content-Length", [])
             if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
@@ -95,7 +92,9 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(size) if size else None
             if size and len(body) != size:
                 raise ValueError()
-            if self.command == "POST" and not permitted_form(self.path, body):
+            # Consuma il corpo limitato prima di rifiutare, evitando il reset
+            # del socket Unix mentre il client sta ancora scrivendo.
+            if not permitted(self.command, self.path) or (self.command == "POST" and not permitted_form(self.path, body)):
                 self.send_error(403)
                 return
         except (ValueError, OSError):
