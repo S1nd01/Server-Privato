@@ -35,6 +35,14 @@ SERVICES = {
         "scheme": "http",
         "url_port": None,
     },
+    "music": {
+        "name": "Navidrome",
+        "description": "Libreria musicale personale, album, playlist e streaming",
+        "containers": ["navidrome", "music-bridge"],
+        "scheme": "http",
+        "url_port": 4533,
+        "compose_profile": "music",
+    },
     "jellyfin": {
         "name": "Jellyfin",
         "description": "Film, serie e musica in streaming",

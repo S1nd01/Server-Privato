@@ -67,6 +67,8 @@ Il backup notturno di Vaultwarden (GnuPG, ultime 14 copie, cron alle 03:00 se l'
 
 Per Vaultwarden, `BACKUP_DIR` nel `.env` indica dove scrivere gli archivi. Se cambi questo percorso e hai una pianificazione cron, esegui `HS_VW_CRON=1 ./src/scripts/sync-env.sh --percorsi` per aggiornare anche il percorso del log. Per un archivio Restic su disco rimovibile usa `backup-disco.sh`, che configura il controllo del disco.
 
+La directory `navidrome/data` contiene database, account e playlist musicali (cache esclusa). La libreria `music` non è inclusa: copiarla separatamente. Per un backup coerente di Navidrome fermare il modulo prima del backup.
+
 ## Ripristino
 
 Per provare il ripristino con il disco collegato:

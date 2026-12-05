@@ -55,6 +55,7 @@ MARKER = ".homeserver-backup"                  # sta solo sul disco di backup (l
 # Vaultwarden c'e' la copia coerente (_vaultwarden_dump); per gli altri e' una copia di file in uso, di norma ripristinabile.
 SOURCES = [
     "vaultwarden", "immich/upload", "pihole", "jellyfin/config",
+    "navidrome/data",  # configurazioni, account, playlist; musica separata
     "seerr/config", "radarr/config", "sonarr/config", "prowlarr/config", "qbittorrent/config",
     "recyclarr/config", "maintainerr",
     "bazarr/config",    # impostazioni e cronologia dei sottotitoli
@@ -70,6 +71,7 @@ SOURCES = [
     "copyparty/cfg",    # account e permessi dello scambio file (la cartella «scambio» NON si salva: e' di passaggio)
 ]
 EXCLUDES = [
+    "navidrome/data/cache",
     "ntfy/cache.db*",                # messaggi in coda: si rigenerano
     "seerr/config/logs",
     "radarr/config/logs",

@@ -59,3 +59,7 @@ Le subnet sono fisse (`10.89.10.0` - `10.89.19.0`) per un motivo: senza, Docker 
 ### Download Center
 
 Il container download-bridge sta solo in arr, senza porte pubblicate e senza socket Docker. Il backend resta sulle proprie reti e raggiunge un socket Unix applicativo dedicato nel volume download_bridge_socket (mount in sola lettura dal backend). Il relay accetta soltanto un elenco chiuso di endpoint HTTP di qBittorrent, non è un proxy generico. Con compose.vpn.yml il nome qbittorrent continua a risolvere Gluetun.
+
+### Music API
+
+Navidrome e music-bridge condividono la sola rete music (10.89.27.0/29) con Tailscale. Il backend non entra in questa rete: il socket Unix del bridge è l'unico canale applicativo. Navidrome pubblica 4533 soltanto su localhost e tramite Tailscale Serve; niente Funnel. La libreria musicale è montata in sola lettura.

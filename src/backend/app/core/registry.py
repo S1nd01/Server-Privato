@@ -28,6 +28,7 @@ def module(name, groups, order=None):
 
 MODULES = {
     "download": module("Download automatici", ("download",)),
+    "music": module("Musica", ("music",)),
     "photos": module("Foto e riconoscimento", ("immich", "immich-ml"),
                      ("immich_postgres", "immich_redis", "immich_machine_learning", "immich_server")),
     "media": module("Film e serie", ("jellyfin", "seerr", "maintainerr")),

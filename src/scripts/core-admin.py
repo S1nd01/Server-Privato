@@ -118,6 +118,25 @@ def set_no_restart(rows):
             run(["docker", "update", "--restart=no", row["id"]])
 
 
+def prepare_music_paths(cfg):
+    """Crea solo le due cartelle dichiarate, come utente Docker autorizzato.
+    Nessun chown ricorsivo; rifiuta directory con proprietario errato.
+    """
+    import os
+    spec = cfg["services"]["navidrome"]
+    uid, gid = (int(v) for v in str(spec["user"]).split(":"))
+    if uid == 0 or uid != os.getuid() or gid != os.getgid():
+        raise RuntimeError("Esegui prepare music come utente PUID:PGID non root.")
+    mounts = {v["target"]: v for v in spec["volumes"]}
+    for target in ("/data", "/music"):
+        path = Path(mounts[target]["source"])
+        if path.is_symlink() or not path.is_absolute():
+            raise RuntimeError("Percorso musica non valido.")
+        path.mkdir(mode=0o750, parents=True, exist_ok=True)
+        if path.stat().st_uid != uid or not os.access(path, os.R_OK | os.X_OK | (os.W_OK if target == "/data" else 0)):
+            raise RuntimeError(f"Permessi da verificare: {path}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "start-core", "boot-policy"])
@@ -137,6 +156,8 @@ def main():
             print(shlex.join(command))
             print("Imposta restart=no per i container predisposti, senza avviarli.")
             if args.apply:
+                if args.module == "music":
+                    prepare_music_paths(cfg)
                 run(command)
                 rows = inspect_known(cfg, MODULES[args.module].containers)
                 if set(rows) != set(names):

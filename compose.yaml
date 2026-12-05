@@ -98,6 +98,7 @@ services:
       - ${RESTIC_PASSWORD_FILE:-/dev/null}:/data/restic-pass:ro
       - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
       - download_bridge_socket:/run/download-bridge:ro   # socket applicativo Unix, NON Docker
+      - music_bridge_socket:/run/music-bridge:ro
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
       - autoheal=true
@@ -147,7 +148,74 @@ services:
       - sync
       - convert
       - romm
+      - music
     restart: unless-stopped
+
+  # ---------- Music API (profilo opzionale, ciclo di vita Core) ----------
+  navidrome:
+    image: ${NAVIDROME_IMAGE:-navidrome/navidrome:0.65.0}
+    container_name: navidrome
+    profiles: [music]
+    user: "${PUID:-1000}:${PGID:-1000}"
+    logging: *logging
+    init: true
+    mem_limit: 512m
+    cpus: "1.5"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      TZ: ${TZ}
+      ND_DATAFOLDER: /data
+      ND_MUSICFOLDER: /music
+      ND_ENFORCENONROOTUSER: "true"
+      ND_ENABLEEXTERNALSERVICES: "false"
+      ND_ENABLESHARING: "false"
+      ND_PLUGINS_ENABLED: "false"
+      ND_ENABLELOGREDACTING: "true"
+      ND_SCANNER_FOLLOWSYMLINKS: "false"
+      ND_SCANNER_SCANONSTARTUP: "true"
+      ND_SCANNER_SCHEDULE: "0"
+      ND_TRANSCODING_MAXCONCURRENT: "1"
+      ND_TRANSCODING_ENABLECANCELLATION: "true"
+      ND_TRANSCODINGCACHESIZE: "100MB"
+    volumes:
+      - type: bind
+        source: ${DATA_DIR}/navidrome/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATA_DIR}/music
+        target: /music
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:4533:4533"
+    networks: [music]
+    restart: "no"
+
+  music-bridge:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: music-bridge
+    profiles: [music]
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/bridge.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    volumes:
+      - ./src/music-bridge:/app:ro
+      - music_bridge_socket:/run/music-bridge
+    networks: [music]
+    depends_on:
+      - navidrome
+    restart: "no"
 
   # ---------- Immich ----------
   immich-server:
@@ -791,7 +859,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,download-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,download-bridge,navidrome,music-bridge,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1252,5 +1320,9 @@ networks:
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
 
+  music:
+    ipam: { config: [{ subnet: 10.89.27.0/29 }] }
+
 volumes:
   download_bridge_socket:
+  music_bridge_socket:

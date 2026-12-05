@@ -246,6 +246,26 @@ check(any(v.get("source") == "download_bridge_socket" and v.get("target") == "/r
       and v.get("read_only") is True for v in backend_mounts), "Backend: socket applicativo in mount sola lettura")
 check(all(n in {"backend", "download-bridge"} or not any(v.get("source") == "download_bridge_socket"
       for v in spec.get("volumes") or []) for n, spec in svc.items()), "Socket applicativo condiviso solo da backend e bridge")
+music = svc.get("navidrome", {})
+mb = svc.get("music-bridge", {})
+check(nets_of("navidrome") == {"music"} and nets_of("music-bridge") == {"music"}, "Musica: rete dedicata")
+check({n for n in svc if "music" in nets_of(n)} == {"navidrome", "music-bridge", "tailscale"}, "Musica: membri della rete")
+for n, m in (("navidrome", music), ("music-bridge", mb)):
+    check(m.get("restart") == "no" and m.get("read_only") is True
+          and "ALL" in (m.get("cap_drop") or []), f"{n}: arresto persistente e privilegi minimi")
+mv = {v.get("target"): v for v in music.get("volumes") or []}
+check(set(mv) == {"/data", "/music"} and mv.get("/music", {}).get("read_only") is True
+      and mv.get("/data", {}).get("source") == MARK + "/navidrome/data"
+      and mv.get("/music", {}).get("source") == MARK + "/music", "Navidrome: libreria in sola lettura")
+check(not mb.get("ports") and len(mb.get("volumes") or []) == 2, "Music bridge: nessuna porta, soltanto codice e socket")
+for n, spec in svc.items():
+    mounts = [v for v in spec.get("volumes") or [] if v.get("source") == "music_bridge_socket"]
+    if n in {"backend", "music-bridge"}:
+        check(len(mounts) == 1 and mounts[0].get("target") == "/run/music-bridge"
+              and bool(mounts[0].get("read_only")) == (n == "backend"), "Music bridge: mount dedicato")
+    else:
+        check(not mounts, f"{n}: non deve accedere al socket musica")
+
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
 LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR
