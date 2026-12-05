@@ -102,6 +102,13 @@ def record_transition(job):
                 {"job_id": job_id, "target": target}, "recorded", time.time())
 
 
+def record_download(digest):
+    """Audit deduplicato del completamento dichiarato dal motore, senza consegna di file."""
+    with transaction() as db:
+        return _insert(db, "download:" + digest, "download.completed", "download", None,
+                       {"torrent_hash": digest}, "recorded", time.time())
+
+
 class Handoff(BaseModel):
     event_id: UUID
     artifact_id: UUID

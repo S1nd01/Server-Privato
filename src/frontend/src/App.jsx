@@ -13,6 +13,7 @@ import Controls from "./Controls.jsx";
 import Login from "./Login.jsx";
 import HostStatusPage from "./HostStatus.jsx";
 import CorePage from "./Core.jsx";
+import DownloadsPage from "./Downloads.jsx";
 import "./core.css";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
@@ -26,6 +27,7 @@ const NAV = [
   { id: "access", label: "Accessi" },
   { id: "host", label: "Stato del PC" },
   { id: "core", label: "Moduli" },
+  { id: "downloads", label: "Download" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
 
@@ -466,6 +468,7 @@ function DashboardApp() {
           )}
           {page === "host" && <HostStatusPage data={hostStatus} />}
           {page === "core" && <CorePage />}
+          {page === "downloads" && <DownloadsPage />}
           {page === "resources" && (
             <ResourcesPage stats={stats} services={services} />
           )}
