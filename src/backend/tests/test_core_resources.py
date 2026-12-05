@@ -18,7 +18,7 @@ def test_budget_and_reserve(monkeypatch):
     assert r.evaluate("photos", measured(), p)["allowed"]
     result = r.evaluate("photos", measured(memory_available=3*r.GIB), p)
     assert not result["allowed"]
-    assert result["required_memory_mib"] == 3584
+    assert result["required_memory_mib"] == r.BUDGET_MIB["photos"] + 512
 
 
 @pytest.mark.parametrize("changes", [

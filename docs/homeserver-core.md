@@ -145,3 +145,7 @@ durante scritture. Il bus non trasferisce dati, non apre percorsi, non scarica
 file e non avvia moduli. music è solo un destinatario riservato.
 L'ID artefatto verrà risolto dal futuro Storage Manager; oggi il contratto è
 utilizzabile per prove manuali e adapter interni, non ancora per import reali.
+
+## Foto e Film e serie API
+
+[Foto e Film e serie](libraries.md) aggiunge pagine e bridge in sola lettura ai moduli Immich e Jellyfin/Seerr già presenti. I due bridge sono obbligatori nel rispettivo gruppo: passare per Eco e ripetere prepare per i gruppi già creati. Nessuna nuova porta. Le richieste Seerr verso il modulo download spento non sono ancora gestite tramite Event Bus.

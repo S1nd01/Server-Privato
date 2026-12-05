@@ -244,3 +244,15 @@ def test_music_exclusive_transition(docker):
     assert calls == ([("stop", n) for n in reversed(MODULES["download"].containers)]
                      + [("start", "navidrome"), ("start", "music-bridge")])
     assert [m["id"] for m in result if m["active"]] == ["music"]
+
+
+def test_library_transitions_stop_old_bridge_before_engine(docker):
+    client, containers, calls = docker
+    for name in MODULES["photos"].containers:
+        containers[name].status = "running"
+    result = core.execute(client, "media")
+    assert calls == ([("stop", n) for n in reversed(MODULES["photos"].containers)]
+                     + [("start", n) for n in MODULES["media"].containers])
+    assert calls[0] == ("stop","photos-bridge")
+    assert calls.index(("start","jellyfin")) < calls.index(("start","media-bridge"))
+    assert [m["id"] for m in result if m["active"]] == ["media"]
