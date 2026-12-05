@@ -48,7 +48,7 @@ def main():
             "HOST_PHOTOS_DIR": "", "BACKUP_DISK_DIR": "", "BACKUP_MOUNT_PARENT": str(root),
             "CORE_EXCLUSIVE_ENABLED": "0", "CORE_RESERVE_DISK_GIB": "0", "BACKUP_RESERVE_GIB": "0",
             "RESTIC_INCLUDE_MUSIC": "1", "RESTIC_INCLUDE_MEDIA": "0", "RESTIC_INCLUDE_FILES": "0",
-            "GATE_CONTAINERS": "", "LISTEN_PORT": str(port),
+            "GATE_CONTAINERS": "vaultwarden", "LISTEN_PORT": str(port),
         }
         os.environ.update(env)
         backup.LOCAL_DATA, backup.LOCAL_PARENT, backup.LOCAL_PASS = data, root, password
@@ -61,6 +61,8 @@ def main():
         client = None
         try:
             for _ in range(50):
+                if proc.poll() is not None:
+                    raise RuntimeError(f"Gate terminato durante avvio: {proc.returncode}")
                 try:
                     client = docker.DockerClient(base_url=f"tcp://127.0.0.1:{port}", timeout=60)
                     if client.ping():
