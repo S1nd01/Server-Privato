@@ -79,11 +79,11 @@ sudo mount --make-rshared /
 
 ## Chi può fare il backup
 
-Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, pulisci, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. Anche la consultazione dei backup è riservata all’admin.
+Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. Anche la consultazione dei backup è riservata all’admin.
 
 ## Pulizia delle copie vecchie
 
-Anche la pulizia è manuale (pulsante **Pulisci copie vecchie**): tiene 7 copie giornaliere, 4 settimanali e 6 mensili. Fai una pulizia ogni tanto, altrimenti il disco si riempie.
+Dopo un backup manuale senza errori o avvisi, il backend esegue `restic check --read-data`, verifica che lo snapshot appena creato sia il più recente e comprenda tutte le origini delle copie precedenti, poi esegue `forget --keep-last 1 --prune` per host e tag homeserver. `RESTIC_KEEP_LAST` nel .env permette di aumentare la retention (minimo 1). Se cambi librerie o mancano origini, la pulizia viene saltata per non perdere dati. Se il backup o la verifica falliscono, restano le copie precedenti. Attendi la conclusione della pulizia prima di scollegare il disco; non serve tenere aperto il browser. Un solo snapshot non protegge da cancellazioni accidentali già presenti nelle origini. Il controllo Restic non sostituisce una prova di ripristino.
 
 ## Cosa viene salvato
 

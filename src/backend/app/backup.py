@@ -113,8 +113,10 @@ def _archive_write_lock():
         os.close(fd)
 
 
-def require_idle(client):
+def require_idle(client, *, allow_pending=False):
     """Shared guard: no inspect by ID, including old named and unnamed jobs."""
+    if not allow_pending and _load_state().get("retention_pending"):
+        raise Busy()
     try:
         rows = client.api.containers(all=True)
     except DockerException as exc:
@@ -156,11 +158,7 @@ def _cfg() -> dict:
         "include_music": os.environ.get("RESTIC_INCLUDE_MUSIC") == "1",
         "include_media": os.environ.get("RESTIC_INCLUDE_MEDIA") == "1",
         "include_files": os.environ.get("RESTIC_INCLUDE_FILES") == "1",
-        "keep": {
-            "daily": _int_env("RESTIC_KEEP_DAILY", 7),
-            "weekly": _int_env("RESTIC_KEEP_WEEKLY", 4),
-            "monthly": _int_env("RESTIC_KEEP_MONTHLY", 6),
-        },
+        "keep": {"last": max(1, _int_env("RESTIC_KEEP_LAST", 1))},
     }
 
 
@@ -370,10 +368,8 @@ def build_backup_cmd(paths: list[str], photos: bool) -> list[str]:
 def build_forget_cmd(keep: dict) -> list[str]:
     return [
         "-r", "/repo", "forget", "--prune",
-        "--host", HOST_TAG, "--tag", HOST_TAG, "--group-by", "host,paths",
-        "--keep-daily", str(keep["daily"]),
-        "--keep-weekly", str(keep["weekly"]),
-        "--keep-monthly", str(keep["monthly"]),
+        "--host", HOST_TAG, "--tag", HOST_TAG, "--group-by", "host",
+        "--keep-last", str(keep["last"]),
     ]
 
 
@@ -473,10 +469,10 @@ def start_job(client, kind: str) -> dict:
         require_idle(client)
         if kind == "backup":
             require_eco(client)
-        if kind in {"init", "backup", "forget"}:
+        if kind == "forget":
+            raise HTTPException(409, "La pulizia è automatica dopo un backup completo e verificato")
+        if kind in {"init", "backup"}:
             require_capacity(cfg)
-        if kind == "forget" and not any(cfg["keep"].values()):
-            raise HTTPException(409, "Conservazione non valida: mantieni almeno una politica positiva.")
 
         warnings: list[str] = []
         with_data = photos = False
@@ -489,9 +485,9 @@ def start_job(client, kind: str) -> dict:
                 raise HTTPException(409, "Non c'è ancora nulla da salvare: avvia prima almeno un servizio")
             with_data = bool(paths)
             warnings = (_vaultwarden_dump(client) if "vaultwarden" in paths else []) + _immich_dump_warnings()
+            if cfg["photos"] and not photos:
+                warnings.append("Foto esterne non disponibili: pulizia automatica saltata")
             cmd = build_backup_cmd(paths, photos)
-        elif kind == "forget":
-            cmd = build_forget_cmd(cfg["keep"])
         else:
             cmd = ["-r", "/repo", "check"] + (["--read-data"] if kind == "check-data" else [])
 
@@ -515,6 +511,8 @@ def start_job(client, kind: str) -> dict:
         if kind == "backup":
             state = _load_state()
             state["last_job_warnings"] = warnings
+            state.pop("retention_pending", None)
+            state.pop("retention_error", None)
             _save_state(state)
         _require_disk(cfg)
         if kind in {"init", "backup", "forget"}:
@@ -529,7 +527,143 @@ def start_job(client, kind: str) -> dict:
             )
         except APIError as exc:
             raise HTTPException(502, f"Docker: {exc.explanation or exc}")
-        return {**_job_info(c), "warnings": warnings}
+        # Ispeziona per nome, come richiesto dal Gate. Non fidarti di job legacy.
+        job = _current_job(client) if kind == "backup" else _job_info(c)
+        if job is None:
+            job = _job_info(c)
+        if kind == "backup":
+            state = _load_state()
+            if not warnings and not job["legacy"] and job["started_at"]:
+                state["retention_pending"] = {
+                    "kind": "backup", "started_at": job["started_at"],
+                    "paths": [f"/source/{p}" for p in paths] + (["/photos"] if photos else []),
+                }
+            else:
+                state["retention_error"] = "Pulizia saltata: avvisi sulle origini o job non verificabile"
+            _save_state(state)
+        return {**job, "warnings": warnings}
+
+
+def _retention_failure(state: dict, message: str) -> None:
+    state.pop("retention_pending", None)
+    state["retention_error"] = message
+    _save_state(state)
+
+
+def _safe_to_prune(raw, pending: dict) -> bool:
+    """Il nuovo snapshot deve essere l'ultimo e coprire tutte le origini precedenti."""
+    data = json.loads(raw)
+    if not isinstance(data, list) or not data:
+        return False
+    times = [_parse_ts(s.get("time")) for s in data]
+    if any(t is None for t in times):
+        return False
+    newest = max(times)
+    if times.count(newest) != 1:
+        return False
+    latest = data[times.index(newest)]
+    sid = pending.get("snapshot", "")
+    if not re.fullmatch(r"[0-9a-f]{8,64}", sid) or not str(latest.get("id", "")).startswith(sid):
+        return False
+    if sum(str(s.get("id", "")).startswith(sid) for s in data) != 1:
+        return False
+    paths = latest.get("paths")
+    if not isinstance(paths, list) or not paths or set(paths) != set(pending.get("paths", [])):
+        return False
+    return all(isinstance(s.get("paths"), list) and set(s["paths"]) <= set(paths) for s in data)
+
+
+def _advance_retention(client) -> None:
+    """Avanza di una fase sotto i lock dei job manuali, senza dipendere dal browser."""
+    cfg = _cfg()
+    with _lock, _archive_write_lock():
+        state = _load_state()
+        pending = state.get("retention_pending")
+        if not isinstance(pending, dict):
+            return
+        job = _current_job(client)
+        if (not job or job["legacy"] or job["kind"] != pending.get("kind")
+                or job["started_at"] != pending.get("started_at")):
+            _retention_failure(state, "Pulizia interrotta: job o archivio cambiato. Esegui un nuovo backup.")
+            return
+        if job["status"] in {"running", "created", "restarting", "paused"}:
+            return
+        _remember_last(job)
+        state = _load_state()
+        phase = pending["kind"]
+        if job["result"] != "ok" or (phase == "backup" and state.get("last_job_warnings")):
+            _retention_failure(state, "Backup, verifica o pulizia non riusciti completamente. Controlla i log; non viene avviata una nuova eliminazione.")
+            return
+        if phase == "retention-forget":
+            state.pop("retention_pending", None)
+            state.pop("retention_error", None)
+            _save_state(state)
+            return
+        if phase not in {"backup", "retention-check"}:
+            _retention_failure(state, "Fase di pulizia sconosciuta")
+            return
+        disk = _disk_info(cfg)
+        if (disk is not None and not disk["present"]) or _problems(cfg) or not _initialized(cfg):
+            return
+        require_idle(client, allow_pending=True)
+        require_eco(client)
+        try:
+            previous = client.containers.get(JOB_NAME)
+            if phase == "backup":
+                # L'ID viene dal log del backup appena completato, non da uno snapshot qualsiasi.
+                matches = re.findall(r"(?m)^snapshot ([0-9a-f]{8,64}) saved\s*$", _text(previous.logs(tail=80)))
+                if len(matches) != 1:
+                    _retention_failure(state, "Pulizia saltata: impossibile identificare il nuovo snapshot")
+                    return
+                pending["snapshot"] = matches[0]
+                kind, cmd = "retention-check", ["-r", "/repo", "check", "--read-data"]
+            else:
+                # Lettura sotto lock, con la stessa rete isolata e i mount ammessi dal Gate.
+                out = client.containers.run(
+                    cfg["image"], ["-r", "/repo", "snapshots", "--json", "--host", HOST_TAG, "--tag", HOST_TAG],
+                    detach=False, remove=True, stdout=True, stderr=False,
+                    environment=_env(), volumes=_base_volumes(cfg), use_config_proxy=False,
+                    network_mode="none", labels={LABEL: "1", "hs.kind": "snapshots"},
+                )
+                if not _safe_to_prune(out, pending):
+                    _retention_failure(state, "Pulizia saltata: lo snapshot più recente non copre tutte le origini precedenti o non è identificabile")
+                    return
+                require_capacity(cfg)
+                kind, cmd = "retention-forget", build_forget_cmd(cfg["keep"])
+            _require_disk(cfg)
+            previous.remove(force=False)
+            c = client.containers.run(
+                cfg["image"], cmd, name=JOB_NAME, detach=True,
+                labels={LABEL: "1", "hs.kind": kind}, environment=_env(), volumes=_base_volumes(cfg),
+                use_config_proxy=False, network_mode="none", cpu_shares=256,
+            )
+            next_job = _current_job(client) or _job_info(c)
+            if next_job["legacy"] or next_job["kind"] != kind or not next_job["started_at"]:
+                _retention_failure(state, "Pulizia interrotta: fase successiva non verificabile")
+                return
+            state["retention_pending"] = {**pending, "kind": kind, "started_at": next_job["started_at"]}
+            _save_state(state)
+        except Exception:
+            log.exception("Impossibile completare la fase di retention Restic")
+            _retention_failure(state, "Pulizia automatica interrotta: controlla i log ed esegui un nuovo backup")
+
+
+def start_retention_worker() -> threading.Event:
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                if _load_state().get("retention_pending"):
+                    _advance_retention(get_client())
+            except Busy:
+                pass
+            except Exception:
+                log.exception("Controllo retention Restic non riuscito")
+            stop.wait(2)
+
+    threading.Thread(target=loop, name="backup-retention", daemon=True).start()
+    return stop
 
 
 class JobRequest(BaseModel):
@@ -578,6 +712,9 @@ def status():
         _remember_last(job)
         state = _load_state()
         warnings = state.get("last_job_warnings", [])
+        pending = bool(state.get("retention_pending"))
+        if pending and job and job["status"] == "exited":
+            job = {**job, "result": "running"}
     disk = _disk_info(cfg)
     usable = not problems and (disk is None or disk["present"])
     sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in selected_sources(cfg)]
@@ -598,6 +735,8 @@ def status():
         "eco_required": os.environ.get("CORE_EXCLUSIVE_ENABLED") == "1",
         "optional_sources": {"music": cfg["include_music"], "media": cfg["include_media"], "files": cfg["include_files"]},
         "keep": cfg["keep"],
+        "retention_pending": pending,
+        "retention_error": state.get("retention_error"),
         "last_backup_at": last.isoformat() if last else None,
         "last_complete_backup_at": complete.isoformat() if complete else None,
         "last_partial_backup_at": state.get("last_partial_backup_at") if not problems else None,

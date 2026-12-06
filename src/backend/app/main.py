@@ -31,7 +31,11 @@ async def lifespan(_app: FastAPI):
     # (dockerutil.py): piu' thread di cosi' resterebbero solo in coda sulla stessa connessione.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 16
     orchestrator.recover()
-    yield
+    retention_stop = backup.start_retention_worker()
+    try:
+        yield
+    finally:
+        retention_stop.set()
 
 
 app = FastAPI(

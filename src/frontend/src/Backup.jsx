@@ -1,17 +1,15 @@
-import React, { useState } from "react";
+import React from "react";
 import { formatBytes, formatDate } from "./api.js";
 import { Card, Empty, StateDot } from "./ui.jsx";
 
 export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
-  const [confirmForget, setConfirmForget] = useState(false);
-  const running = data?.job?.result === "running";
+  const running = data?.job?.result === "running" || Boolean(data?.retention_pending);
   const blocked = running || loading || data?.disk?.present === false || data?.job?.legacy;
   const actions = data?.initialized
     ? [
         { kind: "backup", label: "Esegui backup", primary: true },
         { kind: "check", label: "Controlla struttura" },
         { kind: "check-data", label: "Verifica tutti i dati" },
-        { kind: "forget", label: "Pulisci vecchie copie", danger: true },
       ]
     : [{ kind: "init", label: "Prepara archivio", primary: true }];
   return (
@@ -80,8 +78,7 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
               <div>
                 <span>Conservazione</span>
                 <strong>
-                  {data.keep.daily} giorni · {data.keep.weekly} settimane ·{" "}
-                  {data.keep.monthly} mesi
+                  {data.keep.last === 1 ? "Solo l'ultima copia" : `Ultime ${data.keep.last} copie`} · pulizia automatica
                 </strong>
               </div>
             </div>
@@ -107,39 +104,16 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
                     (a.primary ? "primary" : a.danger ? "danger" : "subtle")
                   }
                   disabled={blocked || (["init","backup","forget"].includes(a.kind) && data.capacity?.allowed === false)}
-                  onClick={() =>
-                    a.kind === "forget" ? setConfirmForget(true) : onJob(a.kind)
-                  }
+                  onClick={() => onJob(a.kind)}
                 >
                   {a.label}
                 </button>
               ))}
             </div>
-            {confirmForget && (
-              <div className="confirm-box">
-                <p>
-                  Confermi la pulizia? Verranno conservati {data.keep.daily}{" "}
-                  backup giornalieri, {data.keep.weekly} settimanali e{" "}
-                  {data.keep.monthly} mensili; gli altri verranno eliminati.
-                </p>
-                <button
-                  className="button danger"
-                  disabled={blocked}
-                  onClick={() => {
-                    setConfirmForget(false);
-                    onJob("forget");
-                  }}
-                >
-                  Conferma eliminazione
-                </button>
-                <button
-                  className="button subtle"
-                  onClick={() => setConfirmForget(false)}
-                >
-                  Annulla
-                </button>
-              </div>
+            {data.retention_pending && (
+              <p className="warning-box">Backup, verifica o pulizia in corso: non scollegare il disco.</p>
             )}
+            {data.retention_error && <p className="warning-box">{data.retention_error}</p>}
             {data.stale && (
               <p className="warning-box">Verifica la data dell’ultimo backup completo.</p>
             )}
@@ -161,7 +135,7 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
             </details>
             <p className="muted-copy">
               Percorso archivio: {data.repo || "non impostato"}. Il backup viene
-              avviato manualmente.
+              avviato manualmente; verifica e pulizia partono in automatico.
             </p>
           </>
         )}
@@ -188,7 +162,7 @@ export default function BackupPage({ data, snapshots, logs, onJob, loading }) {
                     : "running"
               }
             />
-            <strong>{data.job.kind}</strong>
+            <strong>{{ "retention-check": "Verifica automatica", "retention-forget": "Pulizia automatica" }[data.job.kind] || data.job.kind}</strong>
             <span>
               {data.job.started_at ? formatDate(data.job.started_at) : ""}
             </span>
