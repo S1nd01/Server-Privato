@@ -29,6 +29,10 @@ jobs:
           python src/scripts/check-config.py
           git ls-files -z 'src/scripts/*.sh' | xargs -0 -n1 bash -n
           git ls-files -z 'src/frontend/src/*.js' 'src/frontend/public/*.js' | xargs -0 -n1 node --check
+      - name: Analisi locale dei link Download Center
+        run: |
+          node --test src/frontend/tests/hosting-links.test.mjs src/frontend/tests/hosting-report.test.mjs
+          python -m unittest discover -s src/scripts/tests -p test_jd_report.py
       - name: Build del pannello
         run: |
           docker build -f src/Dockerfile.frontend src

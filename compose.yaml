@@ -85,9 +85,7 @@ services:
       RESTIC_INCLUDE_MUSIC: ${RESTIC_INCLUDE_MUSIC:-0}
       RESTIC_INCLUDE_MEDIA: ${RESTIC_INCLUDE_MEDIA:-0}
       RESTIC_INCLUDE_FILES: ${RESTIC_INCLUDE_FILES:-0}
-      RESTIC_KEEP_DAILY: ${RESTIC_KEEP_DAILY:-7}
-      RESTIC_KEEP_WEEKLY: ${RESTIC_KEEP_WEEKLY:-4}
-      RESTIC_KEEP_MONTHLY: ${RESTIC_KEEP_MONTHLY:-6}
+      RESTIC_KEEP_LAST: ${RESTIC_KEEP_LAST:-1}
     volumes:
       # sola lettura: servono al backend per sapere cosa c'e' da salvare e se l'archivio e' pronto
       - ${DATA_DIR}:/data/datadir:ro
@@ -161,7 +159,7 @@ services:
 
   # ---------- JDownloader 2 (Core esclusivo) ----------
   jdownloader:
-    image: ${JDOWNLOADER_IMAGE:-ghcr.io/jlesage/jdownloader-2:v26.09.1@sha256:61d6ecd204da56225856060747cba6e29dd70a2dcdf075dfaeb118c4f37ddfce}
+    image: ${JDOWNLOADER_IMAGE:-ghcr.io/jlesage/jdownloader-2:v26.09.1@sha256:bd6cd2fdc72818f30207e677b33cd7f1b425048c4e7132624e541e99f992be4c}
     container_name: jdownloader
     profiles: [jdownloader]
     logging: *logging

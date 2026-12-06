@@ -79,6 +79,18 @@ def main():
                 assert job.attrs["HostConfig"]["NetworkMode"] == "none"
                 code = job.wait(timeout=120)["StatusCode"]
                 assert code == 0, (kind, code, job.logs(tail=10).decode(errors="replace"))
+                if kind == "backup":
+                    # No lifespan worker in this script: drive the same phases explicitly.
+                    for _ in range(600):
+                        if not backup._load_state().get("retention_pending"):
+                            break
+                        try:
+                            backup._advance_retention(client)
+                        except backup.Busy:
+                            pass
+                        time.sleep(.2)
+                    assert not backup._load_state().get("retention_pending"), backup._load_state()
+                    assert not backup._load_state().get("retention_error"), backup._load_state()
                 # Observe exited state through list (Docker may lag briefly).
                 for _ in range(50):
                     try:
@@ -96,6 +108,11 @@ def main():
             assert result["last_complete_backup_at"]
             snaps = backup.snapshots()
             assert len(snaps) == 1 and "/source/music" in snaps[0]["paths"], snaps
+            first_id = snaps[0]["id"]
+            (data / "music" / "sample.flac").write_bytes(b"updated synthetic test data")
+            run_job("backup")
+            snaps = backup.snapshots()
+            assert len(snaps) == 1 and snaps[0]["id"] != first_id, snaps
             run_job("check-data")
             print("API/Gate Restic: init, backup, snapshot, controllo integrale e isolamento rete OK.")
             # Restore test uses the same repository but not the privileged web API.

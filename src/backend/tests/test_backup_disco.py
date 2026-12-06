@@ -76,7 +76,7 @@ def env(tmp_path, monkeypatch):
                  "RESTIC_PASSWORD_FILE": "/home/u/.restic-pass", "BACKUP_DISK_DIR": HOST_DISK,
                  "BACKUP_MOUNT_PARENT": HOST_PARENT}.items():
         monkeypatch.setenv(k, v)
-    for k in ("API_TOKEN_HASH", "BACKUP_WARN_DAYS", "RESTIC_SCHEDULE"):
+    for k in ("API_TOKEN_HASH", "BACKUP_WARN_DAYS", "RESTIC_SCHEDULE", "RESTIC_KEEP_LAST"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("API_TOKEN", TOKEN)
     monkeypatch.setenv("CORE_EXCLUSIVE_ENABLED", "0")
@@ -330,3 +330,103 @@ def test_named_paused_job_blocks(env):
     plug(env)
     env.client.api.containers = lambda all: [{"Names": ["/restic_job"], "State": "paused"}]
     assert api.post("/api/backup/jobs", json={"kind": "check"}).status_code == 409
+
+
+def test_retention_ultimo_snapshot(env):
+    assert backup.build_forget_cmd(backup._cfg()["keep"]) == [
+        "-r", "/repo", "forget", "--prune", "--host", "homeserver",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last", "1",
+    ]
+    env.mp.setenv("RESTIC_KEEP_LAST", "0")
+    assert backup._cfg()["keep"]["last"] == 1
+
+
+@pytest.mark.parametrize("old_paths,expected", [
+    (["/source/music"], True),
+    (["/source/music", "/photos"], False),
+])
+def test_retention_copertura_origini(old_paths, expected):
+    import json
+    raw = json.dumps([
+        {"id": "a" * 64, "time": "2026-11-06T10:00:00Z", "paths": old_paths},
+        {"id": "b" * 64, "time": "2026-11-07T10:00:00Z", "paths": ["/source/music"]},
+    ])
+    assert backup._safe_to_prune(raw, {"snapshot": "bbbbbbbb", "paths": ["/source/music"]}) is expected
+    assert not backup._safe_to_prune(raw, {"snapshot": "aaaaaaaa", "paths": ["/source/music"]})
+
+
+@pytest.mark.parametrize("kind,code", [("backup", 1), ("backup", 3), ("retention-check", 1)])
+def test_retention_non_pulisce_dopo_errore(env, kind, code):
+    plug(env)
+    env.client.containers.job = FakeContainer(kind=kind, exit_code=code)
+    job = backup._current_job(env.client)
+    backup._save_state({"retention_pending": {"kind": kind, "started_at": job["started_at"]}})
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+    assert not backup._load_state().get("retention_pending")
+    assert backup._load_state().get("retention_error")
+
+
+def test_retention_non_pulisce_backup_precedente_all_aggiornamento(env):
+    plug(env)
+    env.client.containers.job = FakeContainer()
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+
+
+def test_retention_blocca_altri_job_nel_passaggio(env):
+    plug(env)
+    env.client.containers.job = FakeContainer()
+    job = backup._current_job(env.client)
+    backup._save_state({"retention_pending": {"kind": "backup", "started_at": job["started_at"]}})
+    assert api.get("/api/backup/status").json()["retention_pending"]
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_pulizia_manuale_non_aggira_verifica(env):
+    plug(env)
+    assert api.post("/api/backup/jobs", json={"kind": "forget"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_retention_non_scrive_senza_disco(env):
+    plug(env)
+    env.client.containers.job = FakeContainer(kind="retention-check")
+    job = backup._current_job(env.client)
+    backup._save_state({"retention_pending": {"kind": "retention-check", "started_at": job["started_at"]}})
+    (env.local / backup.MARKER).unlink()
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+    assert backup._load_state().get("retention_pending")
+
+
+def test_retention_fasi_ordinate(env, monkeypatch):
+    import json
+    plug(env)
+    client = env.client
+    monkeypatch.setattr(backup, "_vaultwarden_dump", lambda c: [])
+    backup.LOCAL_PHOTOS.mkdir()
+    original_run = client.containers.run
+    snapshot_id = "b" * 64
+    paths = ["/source/vaultwarden", "/photos"]
+
+    def fake_run(image, cmd, **kw):
+        if cmd[2] == "snapshots":
+            return json.dumps([{"id": snapshot_id, "time": "2026-11-07T10:00:00Z", "paths": paths}]).encode()
+        c = original_run(image, cmd, **kw)
+        c.logs = lambda **kwargs: b"snapshot bbbbbbbb saved\n"
+        client.containers.job = c
+        return c
+
+    monkeypatch.setattr(client.containers, "run", fake_run)
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 202
+    assert backup._load_state()["retention_pending"]["kind"] == "backup"
+    backup._advance_retention(client)
+    assert client.containers.runs[-1]["cmd"] == ["-r", "/repo", "check", "--read-data"]
+    backup._advance_retention(client)
+    assert client.containers.runs[-1]["cmd"] == backup.build_forget_cmd({"last": 1})
+    assert client.containers.runs[-1]["network_mode"] == "none"
+    backup._advance_retention(client)
+    assert not backup._load_state().get("retention_pending")
+    assert not backup._load_state().get("retention_error")
