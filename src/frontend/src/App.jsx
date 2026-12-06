@@ -21,6 +21,7 @@ import { PhotosPage, MediaPage } from "./Libraries.jsx";
 import "./core.css";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
+import { Card, Empty } from "./ui.jsx";
 import Welcome from "./Welcome.jsx";
 
 const NAV = [
@@ -30,6 +31,7 @@ const NAV = [
   { id: "storage", label: "Storage" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
+  { id: "security", label: "Sicurezza" },
   { id: "host", label: "Stato del PC" },
   { id: "core", label: "Moduli" },
   { id: "downloads", label: "Download" },
@@ -39,6 +41,97 @@ const NAV = [
   { id: "terminal", label: "Terminale", title: "Accesso SSH amministratore" },
   { id: "resources", label: "Admin", title: "Dashboard amministratore" },
 ];
+
+function DashboardNavigation({ page, route }) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef(null);
+  const header = useRef(null);
+
+  useEffect(() => { setExpanded(false); }, [route]);
+  useEffect(() => {
+    if (!expanded) return;
+    function closeOutside(event) {
+      if (!header.current?.contains(event.target)) setExpanded(false);
+    }
+    function closeOnEscape(event) {
+      if (event.key === "Escape") {
+        setExpanded(false);
+        if (toggle.current?.getClientRects().length) toggle.current.focus();
+      }
+    }
+    const desktop = window.matchMedia("(min-width: 1101px)");
+    const closeOnDesktop = (event) => { if (event.matches) setExpanded(false); };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+      desktop.removeEventListener("change", closeOnDesktop);
+    };
+  }, [expanded]);
+
+  return (
+    <header className="homeserver-header" ref={header}>
+      <a className="home-link" href="#/services"
+        onClick={() => setExpanded(false)}
+        aria-current={page === "services" ? "page" : undefined}>
+        <img className="brand-mark" alt="" src="/icons/icon.svg" />
+        <strong>HomeServer</strong>
+      </a>
+      <button type="button" className="nav-toggle button subtle" ref={toggle}
+        aria-controls="primary-navigation" aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}>
+        <span aria-hidden="true">{expanded ? "×" : "☰"}</span>
+        Menu
+      </button>
+      <nav id="primary-navigation" className="top-nav"
+        data-expanded={expanded} aria-label="Navigazione principale">
+        {NAV.map((item) => (
+          <a key={item.id} title={item.title} href={"#/" + item.id}
+            aria-current={page === item.id ? "page" : undefined}
+            onClick={() => setExpanded(false)}>
+            {item.label}
+          </a>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+function SecurityPage({ service, stats, onAction, busy, access }) {
+  const credentials = access?.items?.filter((item) =>
+    ["vaultwarden-master", "vaultwarden-admin", "backup-vaultwarden"].includes(item.id)
+  ) || [];
+  return (
+    <div className="page-stack">
+      <Card title="Vaultwarden" subtitle="Gestione sicura delle password">
+        <p>Il vault resta in Vaultwarden: questo pannello non mostra password, token o codici di recupero.</p>
+        <p className="muted-copy">L'accesso al servizio richiede Tailscale e HTTPS. Usa il pulsante Apri quando sei connesso tramite il nome .ts.net del server.</p>
+        <div className="action-row">
+          <a className="button subtle" href="#/access">Accessi e recupero</a>
+          <a className="button subtle" href="#/network">Stato Tailscale</a>
+          <a className="button subtle" href="#/backup">Backup Restic</a>
+        </div>
+      </Card>
+      {service ? <ServiceDetail service={service} stats={stats} onAction={onAction} busy={busy} />
+        : <Card title="Stato Vaultwarden"><Empty>Stato del servizio non disponibile.</Empty></Card>}
+      <Card title="Backup e recupero di Vaultwarden">
+        <p>Il backup indipendente di Vaultwarden rimane separato da Restic e conserva, per impostazione predefinita, 14 copie.</p>
+        <p>Conserva la password master, i codici di recupero della verifica in due passaggi e la passphrase del backup fuori dal server.</p>
+        {credentials.length > 0 && <div className="access-list">
+          {credentials.map((item) => <div className="access-item" key={item.id}>
+            <div className="access-content">
+              <strong>{item.name}</strong>
+              <p>{item.where}</p>
+              {item.note && <small>{item.note}</small>}
+            </div>
+          </div>)}
+        </div>}
+      </Card>
+    </div>
+  );
+}
 
 function DashboardApp() {
   const routerLocation = useLocation();
@@ -164,7 +257,7 @@ function DashboardApp() {
         if (page === "host") jobs.push(loadHostStatus());
         if (page === "backup" || full) jobs.push(loadBackup());
         if (page === "network" || full) jobs.push(loadNetwork());
-        if (page === "access" || full) jobs.push(loadAccess());
+        if (page === "access" || page === "security" || full) jobs.push(loadAccess());
         const results = await Promise.allSettled(jobs);
         const failed = results.find((result) => result.status === "rejected");
         setRefreshError(
@@ -352,6 +445,7 @@ function DashboardApp() {
 
   const active = services.filter((s) => s.status === "running").length;
   const selected = services.find((service) => service.id === serviceId);
+  const vaultwarden = services.find((service) => service.id === "vaultwarden");
   const pageTitle =
     page === "detail"
       ? selected?.name || "Dettaglio servizio"
@@ -383,28 +477,7 @@ function DashboardApp() {
 
   return (
     <div className="app-shell">
-      <header className="homeserver-header">
-        <a
-          className="home-link"
-          href="#/services"
-          aria-current={page === "services" ? "page" : undefined}
-        >
-          <img className="brand-mark" alt="" src="/icons/icon.svg" />
-          <strong>HomeServer</strong>
-        </a>
-        <nav className="top-nav" aria-label="Navigazione principale">
-          {NAV.map((item) => (
-            <a
-              key={item.id}
-              title={item.title}
-              href={"#/" + item.id}
-              aria-current={page === item.id ? "page" : undefined}
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
-      </header>
+      <DashboardNavigation page={page} route={route} />
       <div className="work-area">
         <main className="content">
           {(page === "detail" || page === "resources") && (
@@ -520,6 +593,10 @@ function DashboardApp() {
           )}
           {page === "users" && <AccountPage />}
           {page === "access" && <AccessPage data={access} />}
+          {page === "security" && (
+            <SecurityPage service={vaultwarden} stats={stats?.services?.vaultwarden}
+              onAction={serviceAction} busy={busyServices.has("vaultwarden")} access={access} />
+          )}
           <footer className="homeserver-footer">
             <button className="text-button" onClick={logout}>
               Esci dal pannello

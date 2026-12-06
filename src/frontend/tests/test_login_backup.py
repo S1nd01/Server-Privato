@@ -44,7 +44,7 @@ def test_login_backup_e_controlli(frontend_url):
         "/api/backup/status": {
             "configured": True,
             "initialized": True,
-            "keep": {"daily": 7, "weekly": 4, "monthly": 6},
+            "keep": {"last": 1},
             "sources": [],
             "last_complete_backup_at": "2026-01-01T12:00:00Z",
             "last_partial_backup_at": "2026-01-02T12:00:00Z",
@@ -188,3 +188,62 @@ def test_terminal_role_and_fixed_external_link(frontend_url, role):
                 expect(link).to_have_count(0)
                 expect(page.get_by_role("navigation")).to_have_count(0)
             assert all(method == "GET" and not path.startswith("/api/terminal") for method, path in requests)
+
+
+@pytest.mark.parametrize("width", [320, 390, 768, 1024, 1280, 1600])
+def test_navigation_responsive_and_vaultwarden(frontend_url, width):
+    vaultwarden = {"id": "vaultwarden", "name": "Vaultwarden", "status": "running",
+                   "description": "Password manager compatibile con Bitwarden",
+                   "can_stop": True, "scheme": "https", "url_port": 8443, "ts_only": True,
+                   "containers": [{"name": "vaultwarden", "status": "running"}]}
+    def api(route):
+        path = route.request.url.removeprefix(frontend_url).split("?", 1)[0]
+        if path == "/api/session":
+            route.fulfill(json={"username": "admin", "role": "admin"})
+        elif path == "/api/services":
+            route.fulfill(json=[vaultwarden])
+        elif path == "/api/modes":
+            route.fulfill(json=[])
+        elif path == "/api/access":
+            route.fulfill(json={"items": [{"id": "vaultwarden-master", "name": "Vaultwarden, password master",
+                                            "where": "Non recuperabile dal server."}]})
+        else:
+            route.fulfill(json={})
+
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as browser:
+            page = browser.new_page(viewport={"width": width, "height": 800}, service_workers="block")
+            page.route("**/api/**", api)
+            page.goto(frontend_url + "/#/services")
+            section = page.get_by_role("region", name="Sicurezza", exact=True)
+            expect(section.get_by_role("heading", name="Vaultwarden")).to_be_visible()
+            header = page.locator(".homeserver-header")
+            nav = page.get_by_role("navigation", name="Navigazione principale")
+            toggle = page.get_by_role("button", name="Menu", exact=True)
+            if width <= 1100:
+                expect(toggle).to_be_visible()
+                expect(toggle).to_have_attribute("aria-expanded", "false")
+                expect(nav).to_be_hidden()
+                toggle.click()
+                expect(nav).to_be_visible()
+                expect(toggle).to_have_attribute("aria-expanded", "true")
+                expect(nav.get_by_role("link")).to_have_count(15)
+                page.keyboard.press("Escape")
+                expect(nav).to_be_hidden()
+                expect(toggle).to_be_focused()
+                toggle.click()
+            else:
+                expect(toggle).to_be_hidden()
+                expect(nav).to_be_visible()
+                expect(nav.get_by_role("link")).to_have_count(15)
+            assert header.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+            nav.get_by_role("link", name="Sicurezza", exact=True).click()
+            expect(page.get_by_role("heading", name="Sicurezza", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Vaultwarden", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="Backup e recupero di Vaultwarden")).to_be_visible()
+            expect(page.get_by_text("Vaultwarden, password master", exact=True)).to_be_visible()
+            expect(page.get_by_role("link", name="Apri Vaultwarden")).to_have_count(0)
+            if width <= 1100:
+                expect(nav).to_be_hidden()
+                expect(toggle).to_have_attribute("aria-expanded", "false")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
