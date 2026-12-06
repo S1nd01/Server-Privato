@@ -28,7 +28,11 @@ async def lifespan(_app: FastAPI):
     # Le funzioni sincrone girano in un pool di thread (40 di serie). Il client Docker condiviso ha 16 connessioni
     # (dockerutil.py): piu' thread di cosi' resterebbero solo in coda sulla stessa connessione.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 16
-    yield
+    retention_stop = backup.start_retention_worker()
+    try:
+        yield
+    finally:
+        retention_stop.set()
 
 
 app = FastAPI(

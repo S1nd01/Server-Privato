@@ -72,7 +72,7 @@ def env(tmp_path, monkeypatch):
                  "RESTIC_PASSWORD_FILE": "/home/u/.restic-pass", "BACKUP_DISK_DIR": HOST_DISK,
                  "BACKUP_MOUNT_PARENT": HOST_PARENT}.items():
         monkeypatch.setenv(k, v)
-    for k in ("API_TOKEN_HASH", "BACKUP_WARN_DAYS", "RESTIC_SCHEDULE"):
+    for k in ("API_TOKEN_HASH", "BACKUP_WARN_DAYS", "RESTIC_SCHEDULE", "RESTIC_KEEP_LAST"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("API_TOKEN", TOKEN)
     client = FakeClient()
@@ -273,3 +273,92 @@ def test_backup_parziale_non_aggiorna_ultimo_completo(env):
     status = api.get("/api/backup/status").json()
     assert status["last_complete_backup_at"].startswith("2026-11-07")
     assert status["last_partial_backup_at"].startswith("2026-11-08")
+
+
+def _prepare_retention(env, kind="backup", code=0, warnings=None):
+    plug(env)
+    env.client.containers.job = FakeContainer(kind=kind, exit_code=code)
+    state = {"last_job_warnings": warnings or []}
+    backup._set_pending(state, backup._cfg(), backup._current_job(env.client))
+    backup._save_state(state)
+
+
+def test_retention_conserva_solo_ultimo_snapshot(env):
+    assert backup.build_forget_cmd(backup._cfg()["keep"]) == [
+        "-r", "/repo", "forget", "--prune", "--host", "homeserver",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last", "1",
+    ]
+    env.mp.setenv("RESTIC_KEEP_LAST", "0")
+    assert backup._cfg()["keep"]["last"] == 1
+
+
+def test_retention_verifica_prima_di_pulire(env):
+    _prepare_retention(env)
+    backup._advance_retention(env.client)
+    assert env.client.containers.runs[-1]["cmd"] == ["-r", "/repo", "check", "--read-data"]
+    env.client.containers.job = FakeContainer(kind="retention-check")
+    backup._advance_retention(env.client)
+    assert env.client.containers.runs[-1]["cmd"] == backup.build_forget_cmd({"last": 1})
+    env.client.containers.job = FakeContainer(kind="retention-forget")
+    backup._advance_retention(env.client)
+    assert not backup._load_state().get("retention_pending")
+    assert not backup._load_state().get("retention_error")
+
+
+@pytest.mark.parametrize("kind,code,warnings", [
+    ("backup", 1, []), ("backup", 3, []), ("backup", 0, ["Dump mancante"]),
+    ("retention-check", 1, []), ("retention-forget", 1, []),
+])
+def test_retention_non_prosegue_se_incompleto(env, kind, code, warnings):
+    _prepare_retention(env, kind, code, warnings)
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+    assert backup._load_state().get("retention_error")
+    assert not backup._load_state().get("retention_pending")
+
+
+def test_retention_non_scrive_senza_disco(env):
+    _prepare_retention(env, "retention-check")
+    (env.local / backup.MARKER).unlink()
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+    assert backup._load_state().get("retention_pending")
+
+
+def test_retention_non_pulisce_backup_precedente_all_aggiornamento(env):
+    plug(env)
+    env.client.containers.job = FakeContainer()
+    backup._advance_retention(env.client)
+    assert not env.client.containers.runs
+
+
+def test_retention_blocca_altri_job_nel_passaggio(env):
+    _prepare_retention(env)
+    assert api.get("/api/backup/status").json()["job"]["result"] == "running"
+    assert api.post("/api/backup/jobs", json={"kind": "backup"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_pulizia_manuale_non_puo_aggirare_la_verifica(env):
+    plug(env)
+    assert api.post("/api/backup/jobs", json={"kind": "forget"}).status_code == 409
+    assert not env.client.containers.runs
+
+
+def test_backup_senza_avvisi_programma_la_verifica(env, monkeypatch):
+    plug(env)
+    backup.LOCAL_PHOTOS.mkdir()
+    monkeypatch.setattr(backup, "_vaultwarden_dump", lambda client: [])
+    monkeypatch.setattr(backup, "_immich_dump_warnings", lambda: [])
+    result = api.post("/api/backup/jobs", json={"kind": "backup"})
+    assert result.status_code == 202
+    assert backup._load_state()["retention_pending"]["kind"] == "backup"
+    assert env.client.containers.runs[-1]["cmd"][2] == "backup"
+
+
+def test_backup_con_avvisi_non_programma_la_pulizia(env):
+    plug(env)
+    result = api.post("/api/backup/jobs", json={"kind": "backup"})
+    assert result.status_code == 202 and result.json()["warnings"]
+    assert not backup._load_state().get("retention_pending")
+    assert backup._load_state().get("retention_error")

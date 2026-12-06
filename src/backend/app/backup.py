@@ -126,11 +126,7 @@ def _cfg() -> dict:
         "disk": os.environ.get("BACKUP_DISK_DIR", "").strip(),   # vuoto = archivio locale, senza disco da controllare
         "parent": os.environ.get("BACKUP_MOUNT_PARENT", "").strip() or (os.environ.get("HOST_DATA_DIR", "").rstrip("/") + "/backups"),
         "warn_days": _int_env("BACKUP_WARN_DAYS", 14),
-        "keep": {
-            "daily": _int_env("RESTIC_KEEP_DAILY", 7),
-            "weekly": _int_env("RESTIC_KEEP_WEEKLY", 4),
-            "monthly": _int_env("RESTIC_KEEP_MONTHLY", 6),
-        },
+        "keep": {"last": max(1, _int_env("RESTIC_KEEP_LAST", 1))},
     }
 
 
@@ -294,9 +290,7 @@ def build_forget_cmd(keep: dict) -> list[str]:
     return [
         "-r", "/repo", "forget", "--prune",
         "--host", HOST_TAG, "--tag", HOST_TAG, "--group-by", "host",
-        "--keep-daily", str(keep["daily"]),
-        "--keep-weekly", str(keep["weekly"]),
-        "--keep-monthly", str(keep["monthly"]),
+        "--keep-last", str(keep["last"]),
     ]
 
 
@@ -385,6 +379,10 @@ def start_job(client, kind: str) -> dict:
             raise HTTPException(409, "Prepara prima l'archivio")
         if client.containers.list(filters={"label": LABEL, "status": "running"}):
             raise Busy()
+        if _pending_matches(cfg, _load_state(), _current_job(client)):
+            raise Busy()
+        if kind == "forget":
+            raise HTTPException(409, "La pulizia è automatica dopo un backup completo e verificato")
 
         warnings: list[str] = []
         with_data = photos = False
@@ -397,9 +395,9 @@ def start_job(client, kind: str) -> dict:
                 raise HTTPException(409, "Non c'è ancora nulla da salvare: avvia prima almeno un servizio")
             with_data = bool(paths)
             warnings = _vaultwarden_dump(client) + _immich_dump_warnings()
+            if cfg["photos"] and not photos:
+                warnings.append("Foto esterne non disponibili: la pulizia automatica viene saltata")
             cmd = build_backup_cmd(paths, photos)
-        elif kind == "forget":
-            cmd = build_forget_cmd(cfg["keep"])
         else:
             cmd = ["-r", "/repo", "check"]
 
@@ -418,6 +416,8 @@ def start_job(client, kind: str) -> dict:
         if kind == "backup":
             state = _load_state()
             state["last_job_warnings"] = warnings
+            state.pop("retention_pending", None)
+            state.pop("retention_error", None)
             _save_state(state)
         try:
             c = client.containers.run(
@@ -428,7 +428,108 @@ def start_job(client, kind: str) -> dict:
             )
         except APIError as exc:
             raise HTTPException(502, f"Docker: {exc.explanation or exc}")
-        return {**_job_info(c), "warnings": warnings}
+        job = _job_info(c)
+        if kind == "backup":
+            state = _load_state()
+            # Solo i backup avviati con questa versione sono candidati alla pulizia.
+            if not warnings:
+                _set_pending(state, cfg, job)
+            else:
+                state["retention_error"] = "Pulizia saltata: il backup ha avvisi sulle origini"
+            _save_state(state)
+        return {**job, "warnings": warnings}
+
+
+def _set_pending(state: dict, cfg: dict, job: dict) -> None:
+    state["retention_pending"] = {
+        "repo": cfg["repo"], "kind": job["kind"], "started_at": job["started_at"],
+    }
+
+
+def _pending_matches(cfg: dict, state: dict, job: dict | None) -> bool:
+    pending = state.get("retention_pending")
+    return bool(job and job.get("started_at") and isinstance(pending, dict)
+                and pending == {"repo": cfg["repo"], "kind": job["kind"], "started_at": job["started_at"]})
+
+
+def _advance_retention(client) -> None:
+    """Avanza di una fase sotto gli stessi lock dei job manuali e della copia remota."""
+    cfg = _cfg()
+    with _lock, _archive_write_lock():
+        state = _load_state()
+        if not state.get("retention_pending"):
+            return
+        job = _current_job(client)
+        if not _pending_matches(cfg, state, job):
+            state.pop("retention_pending", None)
+            state["retention_error"] = "Pulizia interrotta: operazione o archivio cambiato; esegui un nuovo backup"
+            _save_state(state)
+            return
+        if job["status"] != "exited":
+            return
+        _remember_last(job)
+        state = _load_state()
+        phase = job["kind"]
+        if job["result"] != "ok" or (phase == "backup" and state.get("last_job_warnings")):
+            state.pop("retention_pending", None)
+            state["retention_error"] = (
+                "Pulizia non eseguita: backup o verifica non riusciti completamente"
+                if phase != "retention-forget" else
+                "Pulizia non riuscita completamente: controlla i log ed esegui un nuovo backup"
+            )
+            _save_state(state)
+            return
+        if phase == "retention-forget":
+            state.pop("retention_pending", None)
+            state.pop("retention_error", None)
+            _save_state(state)
+            return
+        if phase not in ("backup", "retention-check"):
+            return
+        # Se il disco viene scollegato fra due fasi, non avviare alcun container.
+        if _problems(cfg) or not _initialized(cfg):
+            return
+        disk = _disk_info(cfg)
+        if disk is not None and not disk["present"]:
+            return
+        if client.containers.list(filters={"label": LABEL, "status": "running"}):
+            return
+        if phase == "backup":
+            kind, cmd = "retention-check", ["-r", "/repo", "check", "--read-data"]
+        else:
+            kind, cmd = "retention-forget", build_forget_cmd(cfg["keep"])
+        try:
+            client.containers.get(JOB_NAME).remove(force=True)
+            c = client.containers.run(
+                cfg["image"], cmd, name=JOB_NAME, detach=True,
+                labels={LABEL: "1", "hs.kind": kind}, environment=_env(),
+                volumes=_base_volumes(cfg), use_config_proxy=False, cpu_shares=256,
+            )
+            _set_pending(state, cfg, _job_info(c))
+        except Exception:
+            log.exception("Impossibile avviare la fase di retention %s", kind)
+            state.pop("retention_pending", None)
+            state["retention_error"] = "Pulizia automatica interrotta: controlla i log ed esegui un nuovo backup"
+        _save_state(state)
+
+
+def start_retention_worker() -> threading.Event:
+    """Controlla solo le fasi di un backup manuale, anche a browser chiuso."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                if _load_state().get("retention_pending"):
+                    _advance_retention(get_client())
+            except Busy:
+                pass  # es. copia remota in corso
+            except Exception:
+                log.exception("Controllo retention Restic non riuscito")
+            stop.wait(2)
+
+    threading.Thread(target=loop, name="backup-retention", daemon=True).start()
+    return stop
 
 
 class JobRequest(BaseModel):
@@ -475,6 +576,9 @@ def status():
         _remember_last(job)
         state = _load_state()
         warnings = state.get("last_job_warnings", [])
+        pending = _pending_matches(cfg, state, job)
+        if pending and job["status"] == "exited":
+            job = {**job, "result": "running"}
     disk = _disk_info(cfg)
     usable = not problems and (disk is None or disk["present"])
     sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in SOURCES]
@@ -492,6 +596,8 @@ def status():
         "disk": disk,
         "manual_only": True,
         "keep": cfg["keep"],
+        "retention_pending": pending,
+        "retention_error": state.get("retention_error"),
         "last_backup_at": last.isoformat() if last else None,
         "last_complete_backup_at": complete.isoformat() if complete else None,
         "last_partial_backup_at": state.get("last_partial_backup_at") if not problems else None,
@@ -544,7 +650,7 @@ def snapshots():
         raise HTTPException(409, "Prepara prima l'archivio")
     client = get_client()
     job = _current_job(client)
-    if job and job["status"] == "running":
+    if job and (job["status"] == "running" or _pending_matches(cfg, _load_state(), job)):
         raise HTTPException(409, "C'è un'operazione in corso: riprova quando finisce")
     try:
         out = client.containers.run(

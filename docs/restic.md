@@ -26,7 +26,7 @@ Poi collega il disco, montalo e lancia, col tuo utente e senza `sudo`:
 
 Lo script controlla che sia un disco diverso da quello dei dati e che si possa scrivere, crea sul disco la cartella `homeserver-restic` e il file marcatore `.homeserver-backup`, scrive `RESTIC_REPO_DIR`, `BACKUP_DISK_DIR` e `BACKUP_MOUNT_PARENT` nel `.env` e riavvia il backend e il filtro Docker con i nuovi percorsi. Se esiste già un archivio locale, ti chiede se copiarlo sul disco (non lo cancella). Per un disco nuovo usa ext4: `sudo chown $USER: /media/utente/BACKUP` se non è scrivibile.
 
-Nel pannello, sezione Backup: **Prepara l'archivio** (una volta sola) e **Esegui backup**. A lavoro finito: espelli il disco dal sistema e scollegalo.
+Nel pannello, sezione Backup: **Prepara l'archivio** (una volta sola) e **Esegui backup**. Attendi anche la verifica e la pulizia automatica prima di espellere e scollegare il disco.
 
 ## Cosa succede se il disco non è collegato
 
@@ -42,11 +42,11 @@ sudo mount --make-rshared /
 
 ## Chi può fare il backup
 
-Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, pulisci, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. Anche la consultazione dei backup è riservata all’admin.
+Solo l'amministratore. Le rotte che scrivono (`POST /api/backup/jobs`: prepara, backup, controlla) dichiarano `require_admin` e `check-config.py` controlla che non ne compaia una senza. Anche la consultazione dei backup è riservata all’admin.
 
 ## Pulizia delle copie vecchie
 
-Anche la pulizia è manuale (pulsante **Pulisci copie vecchie**): tiene 7 copie giornaliere, 4 settimanali e 6 mensili. Fai una pulizia ogni tanto, altrimenti il disco si riempie.
+La pulizia è automatica dopo ogni backup manuale completato senza errori o avvisi sulle origini. Il backend esegue prima `restic check --read-data`, poi `forget --keep-last 1 --prune` per gli snapshot del server (host e tag homeserver). `RESTIC_KEEP_LAST` nel .env permette di aumentare il numero di copie (minimo 1). Le vecchie variabili giornaliere, settimanali e mensili non vengono più usate. Il disco deve restare collegato fino al termine della pulizia; non serve tenere il browser aperto. Se il backup è parziale o la verifica fallisce, la pulizia viene saltata e possono rimanere più snapshot. Se la pulizia fallisce, controlla il log e ripeti il backup. Un solo snapshot non protegge da una cancellazione o corruzione già presente nelle origini. Il controllo Restic verifica l'archivio, non sostituisce una prova di ripristino delle applicazioni.
 
 ## Cosa viene salvato
 

@@ -44,7 +44,7 @@ def test_login_backup_e_controlli(frontend_url):
         "/api/backup/status": {
             "configured": True,
             "initialized": True,
-            "keep": {"daily": 7, "weekly": 4, "monthly": 6},
+            "keep": {"last": 1},
             "sources": [],
             "last_complete_backup_at": "2026-01-01T12:00:00Z",
             "last_partial_backup_at": "2026-01-02T12:00:00Z",
