@@ -238,7 +238,7 @@ data/
 └── backups/        restic · vaultwarden
 ```
 
-**Restic** salva in un archivio cifrato (AES-256, deduplicato) Vaultwarden, foto e dump di Immich, Pi-hole e le configurazioni di Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, qBittorrent, Recyclarr e Maintainerr. Va su un disco esterno e parte **solo quando l'amministratore lo avvia dal pannello**, col disco collegato (`./src/scripts/backup-disco.sh` lo configura); dopo un backup completo e verificato la pulizia automatica conserva solo l'ultimo snapshot (RESTIC_KEEP_LAST=1). Se l'ultima copia è più vecchia di `BACKUP_WARN_DAYS` giorni il pannello avvisa. Film e download non sono inclusi. Dettagli e ripristino: [restic.md](docs/restic.md).
+**Restic** salva in un archivio cifrato (AES-256, deduplicato) Vaultwarden, foto e dump di Immich, Pi-hole e le configurazioni di Jellyfin, Seerr, Radarr, Sonarr, Prowlarr, qBittorrent, Recyclarr e Maintainerr. Va su un disco esterno e parte **solo quando l'amministratore lo avvia dal pannello**, col disco collegato (`./src/scripts/backup-disco.sh` lo configura); dopo un backup completo e verificato la pulizia automatica conserva almeno gli ultimi sette snapshot (RESTIC_KEEP_LAST=7). Se l'ultima copia è più vecchia di `BACKUP_WARN_DAYS` giorni il pannello avvisa. Film e download non sono inclusi. Dettagli e ripristino: [restic.md](docs/restic.md).
 
 **Backup di Vaultwarden:** archivio cifrato con GnuPG, notturno alle 03:00 se lo attivi, ultime 14 copie.
 
@@ -288,7 +288,7 @@ Il `.env` lo gestisce `sync-env.sh`. Le variabili che può avere senso cambiare:
 | `IMMICH_DB_PASSWORD` | Password del database di Immich: scegli lettere e numeri **prima** del primo avvio |
 | `VW_DOMAIN`, `VW_SIGNUPS`, `ADMIN_TOKEN` | Indirizzo `.ts.net` di Vaultwarden, registrazioni aperte o chiuse, pannello `/admin` |
 | `NTFY_BASE_URL` | Indirizzo `.ts.net` di ntfy per l'app sul telefono |
-| `PIHOLE_DNS_BIND`, `PIHOLE_WEB_BIND` | Dove ascoltano il DNS e la pagina web di Pi-hole |
+| `PIHOLE_DNS_BIND` | Dove ascolta il DNS; la pagina web è sempre su localhost |
 | `BACKUP_DISK_DIR`, `BACKUP_MOUNT_PARENT` | Punto di montaggio del disco di backup e la sua cartella madre (li scrive `backup-disco.sh`; vuoti = archivio locale) |
 | `BACKUP_WARN_DAYS` | Giorni dopo i quali il pannello avvisa che manca un backup (14; `0` = mai) |
 | `TZ`, `PUID`, `PGID` | Fuso orario e utente con cui girano i container |

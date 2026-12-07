@@ -79,3 +79,20 @@ def test_env_requires_canonical_path(roots, tmp_path):
     (tmp_path / ".env").write_text(f"DATA_DIR={b}\nBACKUP_DIR={a}/backups\n")
     with pytest.raises(m.MigrationError):
         m.check_env(tmp_path, a, b)
+
+def test_rsync_never_overwrites_existing(roots):
+    import shutil
+    if not shutil.which("rsync"):
+        pytest.skip("rsync non installato")
+    a, b = roots
+    write(a, "media/Film/nuovo", "new")
+    write(a, "media/Film/uguale", "same")
+    write(b, "media/Film/uguale", "same")
+    write(b, "media/Film/attuale", "keep")
+    write(a, "pihole/config/nuovo", "config")
+    missing, conflicts = m.plan(a, b)
+    assert not conflicts
+    m.copy_missing(a, b, missing)
+    assert m.plan(a, b) == ([], [])
+    assert (b / "media/Film/attuale").read_text() == "keep"
+    assert (a / "media/Film/nuovo").read_text() == "new"

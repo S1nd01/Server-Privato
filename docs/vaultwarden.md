@@ -125,3 +125,5 @@ nell'app Bitwarden il server è `https://<nome>.<rete>.ts.net:8443`, con Tailsca
 | Il vault non si apre dall'app | URL del server sbagliato (manca `https://` o la porta `:8443`) |
 | `/admin` risponde 404 | `ADMIN_TOKEN` vuoto, o apici mancanti nel `.env` (hash tagliato) |
 | Tailscale non parte e ti serve il vault | Dal server apri `http://localhost:8222` |
+
+**Installazione nuova:** le registrazioni sono chiuse per impostazione predefinita. Impostare temporaneamente `VW_SIGNUPS=true` solo per creare il primo account, poi `VW_SIGNUPS=false` e ricreare il servizio. Un valore già presente nel .env non viene cambiato automaticamente.

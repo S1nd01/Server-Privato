@@ -25,7 +25,7 @@ Solo le richieste DNS passano dal server: le pagine le scarica il dispositivo di
 - Nel `.env`:
   ```
   PIHOLE_DNS_BIND=192.168.178.36    # l'IP del server, non 127.0.0.1
-  PIHOLE_WEB_BIND=0.0.0.0           # oppure l'IP del server / 127.0.0.1 se non serve in LAN
+  # Web: sempre localhost:8053, accesso remoto via Tailscale
   ```
 - Prova locale:
   ```bash

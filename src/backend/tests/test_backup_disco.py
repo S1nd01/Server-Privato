@@ -298,7 +298,7 @@ def test_retention_verifica_prima_di_pulire(env):
     assert env.client.containers.runs[-1]["cmd"] == ["-r", "/repo", "check", "--read-data"]
     env.client.containers.job = FakeContainer(kind="retention-check")
     backup._advance_retention(env.client)
-    assert env.client.containers.runs[-1]["cmd"] == backup.build_forget_cmd({"last": 1})
+    assert env.client.containers.runs[-1]["cmd"] == backup.build_forget_cmd({"last": 7})
     env.client.containers.job = FakeContainer(kind="retention-forget")
     backup._advance_retention(env.client)
     assert not backup._load_state().get("retention_pending")
