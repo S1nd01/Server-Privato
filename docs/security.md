@@ -87,7 +87,7 @@ e il backend ha un controllo di salute con riavvio automatico (Autoheal), come i
 Il ponte Telegram (`ntfy-telegram`, [telegram.md](telegram.md)) nasce già con `read_only`, `cap_drop: ALL` e `no-new-privileges`, utente non root, nessuna porta e una sola rete (`notify`); i suoi token stanno in `data/telegram` (permessi 600, montata in sola lettura) e quello di ntfy è di sola lettura.
 
 Cose che ho **scelto di non fare**, con il motivo:
-- **Backend senza root.** Ha comunque il socket Docker, cioè è già root sulla macchina: cambiare utente non toglierebbe nulla di sostanziale e richiederebbe il GID del gruppo `docker` dell'host e i permessi di `data/panel`.
+- **Backend senza root.** Rimane UID 0 per compatibilità con i permessi del vecchio volume panel, ma non monta il socket Docker e ha solo DAC_OVERRIDE, filesystem read-only e mount dati ridotti. Migrare UID/GID richiede una verifica dei permessi dell'installazione.
 - **`read_only`, `cap_drop: ALL` e `no-new-privileges` su tutto il resto.** Per le immagini `linuxserver`, Pi-hole e Postgres dipendono da come l'immagine cambia utente e da dove scrive (`/run`, `/tmp`, `/etc`):
   senza provarli uno per uno rischiano di rompere un servizio che oggi funziona, a fronte di un guadagno piccolo (le porte sono già locali e le reti separate). Si possono introdurre un servizio alla volta, con una prova a casa.
 
@@ -146,6 +146,10 @@ I job Restic locali sono senza rete e il gate valida i comandi completi, i monta
 
 **Correzione alla sezione Rete:** serve.json pubblica anche i pannelli amministrativi arr, qBittorrent, Portainer, Unmanic e Maintainerr nella tailnet. Gli account del pannello non autorizzano i singoli URL. Configurare Grants restrittivi nella console Tailscale, riservare le porte amministrative ai dispositivi fidati, attivare MFA sul provider di identità e verificare che Funnel sia disattivato. Non è possibile applicare questi criteri dal repository senza conoscere identità e dispositivi reali.
 
-Il socket diretto di Beszel agent e il montaggio della passphrase Restic nel backend sono stati rimossi; rimangono i mount ampi del backend, i segreti accessibili via Diun/Autoheal e i log. Verificare Beszel sul server dopo l'aggiornamento. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.
+Il socket diretto di Beszel agent e i mount di dati personali/passphrase nel backend sono stati rimossi. Rimangono i segreti accessibili via Diun/Autoheal e i log; il servizio data-probe dispone di mount in sola lettura ma non ha rete o socket Docker. Verificare Beszel sul server dopo l'aggiornamento. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.
 
 Per la procedura di verifica operativa e gli audit CVE vedere [audit-operativo.md](audit-operativo.md).
+
+## Separazione del backend dai dati
+
+`hs_data_probe` è un processo senza rete e senza socket Docker. Monta i dati e l'archivio in sola lettura e risponde su un socket Unix con un insieme fisso di metadati: esistenza delle origini, stato del disco, presenza del dump Immich, data degli snapshot, spazio e permessi base. Non accetta percorsi arbitrari, non restituisce contenuti. Il backend monta soltanto il socket e il proprio volume panel, con filesystem read-only. Se il probe non risponde, le operazioni di backup falliscono senza partire; le statistiche disco possono essere temporaneamente assenti. La passphrase è montata soltanto nei job Restic, non nel pannello. Verificare su Linux reale la propagazione dei mount del disco esterno.

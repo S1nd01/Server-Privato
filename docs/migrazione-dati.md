@@ -27,3 +27,5 @@ Usa rsync con conservazione di proprietari, permessi, hardlink, ACL e xattr dove
 ## Dopo
 
 Verificare il risultato, poi riavviare solo i servizi/profili precedentemente in uso. Controllare i database e le credenziali (in particolare Immich, Vaultwarden, Pi-hole e Tailscale), accessi, dati, backup e ripristino. La directory homeserver-data/ resta intatta: archiviarla fuori dal progetto soltanto dopo tutte le verifiche e non cancellarla automaticamente. Le differenze di ACL/xattr nei file preesistenti e la coerenza applicativa dei database richiedono controlli separati. Non usare rsync --delete per risolvere i conflitti.
+
+Se le directory sono in percorsi diversi, usare `--source /percorso/homeserver-data --destination /percorso/data` sia in simulazione sia in applicazione. DATA_DIR deve coincidere con la destinazione assoluta. Eseguire la procedura dalla console locale (o da un accesso indipendente dal servizio Tailscale del progetto): fermare il gruppo può interrompere la connessione remota e il DNS della rete.

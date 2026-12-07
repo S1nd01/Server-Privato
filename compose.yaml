@@ -64,6 +64,8 @@ services:
       API_TOKEN: ${API_TOKEN:-}   # vecchio metodo in chiaro, solo compatibilita'
       # Niente socket Docker montato: il backend parla con docker-gate, che lascia passare solo cio' che serve (docs/security.md)
       DOCKER_HOST: tcp://docker-gate:2375
+      DATA_PROBE_SOCKET: /probe/metadata.sock
+      PYTHONDONTWRITEBYTECODE: '1'
       # percorsi HOST (per i container figli lanciati dal backend)
       HOST_DATA_DIR: ${DATA_DIR:?Percorsi non inizializzati - lancia ./src/scripts/start.sh oppure ./src/scripts/sync-env.sh}
       HOST_PHOTOS_DIR: ${DATA_DIR}/photos
@@ -76,18 +78,14 @@ services:
       BACKUP_WARN_DAYS: ${BACKUP_WARN_DAYS:-14}
       RESTIC_KEEP_LAST: ${RESTIC_KEEP_LAST:-7}
     volumes:
-      # sola lettura: servono al backend per sapere cosa c'e' da salvare e se l'archivio e' pronto
-      - ${DATA_DIR}:/data/datadir:ro
-      - ${DATA_DIR}/photos:/data/photos:ro
-      # La cartella che CONTIENE il disco di backup, con propagazione rslave: il disco si collega e si scollega a caldo e il
-      # backend se ne accorge senza riavviarsi. Sola lettura: l'archivio lo scrive il container restic lanciato per ogni lavoro.
-      - type: bind
-        source: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
-        target: /data/backup-parent
-        read_only: true
-        bind:
-          propagation: rslave
-      - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
+      - data_probe_api:/probe:ro
+      - ${DATA_DIR}/panel:/data/panel   # unico stato scrivibile del pannello
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]  # compatibilità con i proprietari dei dati del pannello esistenti
+    pids_limit: 128
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
       - autoheal=true
@@ -95,7 +93,10 @@ services:
       - panel
       - dockerproxy_api   # interna: solo docker-gate
     depends_on:
-      - docker-gate
+      docker-gate:
+        condition: service_started
+      data-probe:
+        condition: service_healthy
     security_opt:
       - no-new-privileges:true
     # /api/health non chiede il token e non tocca Docker: dice solo che il processo risponde. L'immagine non ha curl.
@@ -105,6 +106,49 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    restart: unless-stopped
+
+  # Metadati per il pannello: nessun socket Docker, nessun accesso di rete, nessun contenuto esposto.
+  data-probe:
+    build: ./src/backend
+    container_name: hs_data_probe
+    logging: *logging
+    command: ["python", "-m", "app.probe"]
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    environment:
+      TZ: ${TZ}
+      PYTHONDONTWRITEBYTECODE: '1'
+      HOST_DATA_DIR: ${DATA_DIR:?DATA_DIR non configurato}
+      HOST_PHOTOS_DIR: ${DATA_DIR}/photos
+      RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
+      RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
+      BACKUP_DISK_DIR: ${BACKUP_DISK_DIR:-}
+      BACKUP_MOUNT_PARENT: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
+    volumes:
+      - data_probe_api:/probe
+      - ${DATA_DIR}:/data/datadir:ro
+      - ${DATA_DIR}/photos:/data/photos:ro
+      - type: bind
+        source: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
+        target: /data/backup-parent
+        read_only: true
+        bind:
+          propagation: rslave
+    labels:
+      - diun.enable=false
+      - autoheal=true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.probe import request; assert request('ping', '/probe/metadata.sock') is True"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     restart: unless-stopped
 
   # ---------- Tailscale: accesso da fuori casa, in HTTPS ----------
@@ -1254,3 +1298,4 @@ networks:
 
 volumes:
   beszel_docker_api:
+  data_probe_api:

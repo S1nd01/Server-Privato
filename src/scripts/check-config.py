@@ -145,7 +145,7 @@ vpn_names = {(s.get("container_name") or n) for n, s in (cfg_vpn or {"services":
 check(not (catalog - compose_names - optional), f"services.py cita container che non esistono nel compose: {sorted(catalog - compose_names - optional)}")
 check(optional <= vpn_names, f"services.py dichiara opzionali dei container che nemmeno compose.vpn.yml crea: {sorted(optional - vpn_names)}")
 check(optional <= set(literal("src/backend/app/services.py", "NETWORK_PROVIDERS")), "i container opzionali con rete condivisa devono stare in NETWORK_PROVIDERS (services.py): il pannello li avvia per primi")
-extra = compose_names - catalog - {"hs_frontend", "hs_backend", "restic", "rclone", "docker-gate"}
+extra = compose_names - catalog - {"hs_frontend", "hs_backend", "restic", "rclone", "docker-gate", "hs_data_probe"}
 check(not extra, f"container del compose che nessun gruppo del pannello gestisce: {sorted(extra)}")
 for mid, mode in MODES.items():
     for sid in mode["services"]:
@@ -354,8 +354,18 @@ check("RESTIC_SCHEDULE" not in be_env and "start_scheduler" not in bk_src, "il b
 for var in ("BACKUP_DISK_DIR", "BACKUP_MOUNT_PARENT", "BACKUP_WARN_DAYS"):
     check(var in be_env, f"il backend non riceve {var}")
     check(re.search(rf"^{var}=", (ROOT / ".env.example").read_text(), re.M) is not None, f".env.example non documenta {var}")
-pm = [v for v in be.get("volumes") or [] if v.get("target") == "/data/backup-parent"]
-check(len(pm) == 1, "il backend deve montare la cartella madre del disco su /data/backup-parent")
+probe = svc.get("data-probe", {})
+check(probe.get("network_mode") == "none" and not probe.get("ports"), "data-probe deve essere isolato dalla rete")
+check(probe.get("read_only") is True and "ALL" in (probe.get("cap_drop") or []), "data-probe deve essere indurito")
+check((be_env.get("DATA_PROBE_SOCKET") == "/probe/metadata.sock"), "il backend deve usare il probe")
+check("data-probe" in (be.get("depends_on") or {}), "il backend deve dipendere dal probe")
+check(not any(v.get("target") in {"/data/datadir", "/data/photos", "/data/backup-parent", "/data/restic-pass"} for v in be.get("volumes") or []),
+      "il backend non deve montare direttamente i dati personali o le passphrase")
+for var in ("HOST_DATA_DIR", "HOST_PHOTOS_DIR", "RESTIC_REPO_DIR", "RESTIC_PASSWORD_FILE", "BACKUP_DISK_DIR", "BACKUP_MOUNT_PARENT"):
+    check((probe.get("environment") or {}).get(var) == be_env.get(var), f"data-probe e backend devono usare lo stesso {var}")
+check(all(v.get("read_only") for v in probe.get("volumes") or [] if v.get("type") == "bind"), "data-probe deve montare i dati solo in lettura")
+pm = [v for v in probe.get("volumes") or [] if v.get("target") == "/data/backup-parent"]
+check(len(pm) == 1, "data-probe deve montare la cartella madre del disco su /data/backup-parent")
 if pm:
     check(pm[0].get("read_only") is True, "/data/backup-parent deve essere in sola lettura")
     check((pm[0].get("bind") or {}).get("propagation") == "rslave", "/data/backup-parent deve avere bind.propagation: rslave (altrimenti il backend non vede il disco collegato dopo l'avvio)")

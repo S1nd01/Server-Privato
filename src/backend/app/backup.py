@@ -30,6 +30,7 @@ from docker.errors import APIError, ContainerError, NotFound
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from . import probe
 from .auth import require_admin
 from .dockerutil import get_client
 
@@ -175,6 +176,8 @@ def _disk_present(res: dict) -> bool:
 
 def _problems(cfg: dict) -> list[str]:
     """Cosa manca per poter usare il backup, in parole che dicono come rimediare."""
+    if probe.configured():
+        return probe.request("backup-problems")
     p = []
     if not cfg["repo"]:
         p.append("RESTIC_REPO_DIR non è impostato nel .env")
@@ -195,6 +198,8 @@ def _problems(cfg: dict) -> list[str]:
 
 def _disk_info(cfg: dict) -> dict | None:
     """None = archivio locale. Altrimenti: dove deve stare il disco e se in questo momento c'e'."""
+    if probe.configured():
+        return probe.request("backup-disk")
     if not cfg["disk"]:
         return None
     return {"path": cfg["disk"], "present": _disk_present(_resolve(cfg))}
@@ -207,12 +212,22 @@ def _require_disk(cfg: dict) -> None:
 
 
 def _initialized(cfg: dict) -> bool:
+    if probe.configured():
+        return probe.request("backup-initialized")
     repo = _resolve(cfg)["repo"]
     return repo is not None and (repo / "config").is_file()
 
 
 def _existing_sources() -> list[str]:
+    if probe.configured():
+        return probe.request("backup-sources")
     return [s for s in SOURCES if (LOCAL_DATA / s).exists()]
+
+
+def _photos_present() -> bool:
+    if probe.configured():
+        return probe.request("backup-photos")
+    return LOCAL_PHOTOS.is_dir()
 
 
 def _parse_ts(value) -> datetime | None:
@@ -232,6 +247,8 @@ def _parse_ts(value) -> datetime | None:
 
 def _repo_last_backup(cfg: dict) -> datetime | None:
     """Data dell'ultimo snapshot, dalla data dei file in <archivio>/snapshots (senza avviare restic)."""
+    if probe.configured():
+        return _parse_ts(probe.request("backup-last"))
     repo = _resolve(cfg)["repo"]
     if repo is None:
         return None
@@ -355,6 +372,8 @@ def _vaultwarden_dump(client) -> list[str]:
 
 
 def _immich_dump_warnings() -> list[str]:
+    if probe.configured():
+        return probe.request("immich-warnings")
     uploads = LOCAL_DATA / "immich/upload"
     if not uploads.is_dir():
         return []
@@ -388,7 +407,7 @@ def start_job(client, kind: str) -> dict:
             cmd = ["-r", "/repo", "init"]
         elif kind == "backup":
             paths = _existing_sources()
-            photos = bool(cfg["photos"]) and LOCAL_PHOTOS.is_dir()
+            photos = bool(cfg["photos"]) and _photos_present()
             if not paths and not photos:
                 raise HTTPException(409, "Non c'è ancora nulla da salvare: avvia prima almeno un servizio")
             with_data = bool(paths)
@@ -579,9 +598,10 @@ def status():
             job = {**job, "result": "running"}
     disk = _disk_info(cfg)
     usable = not problems and (disk is None or disk["present"])
-    sources = [{"path": s, "exists": (LOCAL_DATA / s).exists()} for s in SOURCES]
+    existing = set(_existing_sources())
+    sources = [{"path": s, "exists": s in existing} for s in SOURCES]
     if cfg["photos"]:
-        sources.append({"path": "Foto esterne", "exists": LOCAL_PHOTOS.is_dir()})
+        sources.append({"path": "Foto esterne", "exists": _photos_present()})
     last = None if problems else _last_backup_at(cfg)
     complete = None if problems else _parse_ts(state.get("last_complete_backup_at"))
     age = (datetime.now(timezone.utc) - complete).days if complete else None

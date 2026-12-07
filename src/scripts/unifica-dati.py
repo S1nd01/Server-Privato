@@ -157,11 +157,15 @@ def copy_missing(src, dst, missing):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="copia solo i dati mancanti; default: simulazione")
+    parser.add_argument("--source", type=Path, default=ROOT / "homeserver-data", help="percorso della directory legacy")
+    parser.add_argument("--destination", type=Path, default=ROOT / "data", help="directory data/ attiva nel .env")
     args = parser.parse_args()
-    src, dst = ROOT / "homeserver-data", ROOT / "data"
+    src, dst = args.source.absolute(), args.destination.absolute()
     try:
         if os.geteuid() != 0:
             fail("Eseguire con sudo per leggere e conservare proprieta', ACL e attributi dei dati")
+        if src.name != "homeserver-data" or dst.name != "data":
+            fail("I nomi delle directory devono essere homeserver-data e data")
         check_roots(src, dst)
         check_env(ROOT, src, dst)
         check_docker_stopped(src, dst)

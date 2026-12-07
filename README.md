@@ -398,3 +398,5 @@ Server-Privato/
 Prima di aggiornare un'installazione esistente, leggere [la guida di migrazione](docs/migrazione-dati.md) e [le verifiche di sicurezza](docs/security.md).
 
 Per il controllo locale di esposizione, privilegi e immagini: [audit operativo](docs/audit-operativo.md).
+
+Il servizio interno `data-probe` fornisce al backend soltanto metadati dei dischi e dei backup via socket Unix. Il pannello non monta più i dati degli altri servizi.

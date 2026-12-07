@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from docker.errors import DockerException, NotFound
 
 from .services import SERVICES
+from . import probe
+from fastapi import HTTPException
 
 TTL = 4.0  # secondi in cui una lettura resta valida
 _refresh = threading.Lock()  # un solo thread alla volta rinnova la lettura
@@ -205,6 +207,11 @@ def _uptime() -> int | None:
 
 
 def _disks() -> list[dict]:
+    if probe.configured():
+        try:
+            return probe.request("disks")
+        except HTTPException:
+            return []
     groups: dict[int, dict] = {}
     for label, path in DISK_PATHS:
         try:
@@ -300,6 +307,11 @@ EXPECTED_DIRS = [
 
 def _setup() -> dict | None:
     """Cartelle dei dati mancanti o di root (le ha create Docker): il pannello consiglia di lanciare sync-env.sh."""
+    if probe.configured():
+        try:
+            return probe.request("setup")
+        except HTTPException:
+            return None
     if not os.path.isdir(DATA_ROOT):
         return None
     missing = [d for d in EXPECTED_DIRS if not os.path.isdir(os.path.join(DATA_ROOT, d))]
