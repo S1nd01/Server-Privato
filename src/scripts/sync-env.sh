@@ -72,6 +72,9 @@ done < .env.example
 # Risolvi i percorsi prima di controllare se i database sono già inizializzati.
 configured_data="$(get DATA_DIR)"
 data_dir="${configured_data:-$project_dir/data}"
+if [ -d "$project_dir/homeserver-data" ]; then
+  echo "NOTA: esiste homeserver-data/ (legacy). Non viene unita automaticamente: leggi docs/migrazione-dati.md." >&2
+fi
 backup_base="$data_dir/backups"
 backup_dir="$(get BACKUP_DIR)"
 backup_dir="${backup_dir:-$backup_base/vaultwarden}"

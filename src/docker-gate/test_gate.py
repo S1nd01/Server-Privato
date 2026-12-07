@@ -422,7 +422,7 @@ def test_monitor_gate_and_inspect_redaction():
     result = gate.inspect_public({"Id": CID, "State": {"Status": "running"},
                                   "Config": {"Env": ["TEST=secret"], "Labels": {"hs.kind": "backup"}, "Image": IMG},
                                   "Mounts": [{"Source": "/private"}]})
-    assert result["Config"] == {"Image": IMG, "Labels": {"hs.kind": "backup"}}
+    assert result["Config"] == {"Image": IMG, "Labels": {"hs.kind": "backup"}, "Tty": False}
     assert "Mounts" not in result
 
 

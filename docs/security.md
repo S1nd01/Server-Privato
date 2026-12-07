@@ -147,3 +147,5 @@ I job Restic locali sono senza rete e il gate valida i comandi completi, i monta
 **Correzione alla sezione Rete:** serve.json pubblica anche i pannelli amministrativi arr, qBittorrent, Portainer, Unmanic e Maintainerr nella tailnet. Gli account del pannello non autorizzano i singoli URL. Configurare Grants restrittivi nella console Tailscale, riservare le porte amministrative ai dispositivi fidati, attivare MFA sul provider di identità e verificare che Funnel sia disattivato. Non è possibile applicare questi criteri dal repository senza conoscere identità e dispositivi reali.
 
 Il socket diretto di Beszel agent e il montaggio della passphrase Restic nel backend sono stati rimossi; rimangono i mount ampi del backend, i segreti accessibili via Diun/Autoheal e i log. Verificare Beszel sul server dopo l'aggiornamento. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.
+
+Per la procedura di verifica operativa e gli audit CVE vedere [audit-operativo.md](audit-operativo.md).

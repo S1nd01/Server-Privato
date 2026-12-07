@@ -129,7 +129,7 @@ def inspect_public(info):
     """Solo i campi usati dal pannello: niente Env, bind, comandi o credenziali."""
     conf = info.get("Config") or {}
     return {**{k: info[k] for k in ("Id", "Name", "State", "RestartCount", "Image", "Created") if k in info},
-            "Config": {"Image": conf.get("Image"), "Labels": conf.get("Labels") or {}}}
+            "Config": {"Image": conf.get("Image"), "Labels": conf.get("Labels") or {}, "Tty": bool(conf.get("Tty"))}}
 
 
 class Gate:

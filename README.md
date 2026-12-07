@@ -396,3 +396,5 @@ Server-Privato/
 ## Sicurezza e migrazione dati legacy
 
 Prima di aggiornare un'installazione esistente, leggere [la guida di migrazione](docs/migrazione-dati.md) e [le verifiche di sicurezza](docs/security.md).
+
+Per il controllo locale di esposizione, privilegi e immagini: [audit operativo](docs/audit-operativo.md).
