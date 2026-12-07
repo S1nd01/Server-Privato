@@ -16,6 +16,7 @@ scarica contenuti non fidati) poteva raggiungere Vaultwarden, i database e il pa
 | `dockerproxy_ro` | Diun, `docker-proxy-ro` | Diun legge container e immagini | **no** (interna) |
 | `dockerproxy_rw` | Autoheal, `docker-proxy-rw` | Autoheal riavvia i container | **no** (interna) |
 | `homeserver_dns` | Pi-hole, Unbound | DNS ricorsivo (invariata) | sì |
+| `tailscale_dns` | Pi-hole, Tailscale | percorso DNS diretto, IP Pi-hole 10.89.29.2 | **no** (interna) |
 
 Radarr e Sonarr sono su tre reti perché fanno da ponte: parlano con i download (`arr`), con Jellyfin e Seerr (`media`) e con ntfy (`notify`).
 Tailscale e Uptime Kuma entrano in tutte le reti dei servizi che pubblicano o controllano: sono i due punti da proteggere di più.

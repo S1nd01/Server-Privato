@@ -160,6 +160,20 @@ for sid, meta in SERVICES.items():
 
 # ---------------------------------------------------------------- 3. Tailscale serve
 begin("tailscale")
+check((svc["tailscale"].get("environment") or {}).get("TS_ACCEPT_DNS") == "false",
+      "tailscale non deve dipendere dal DNS del tailnet")
+check(any(v.get("target") == "/config" and v.get("read_only") is True
+          for v in svc["tailscale"].get("volumes", [])),
+      "Serve deve montare la directory /config in sola lettura, non il singolo file")
+dns_members = {n for n in svc if "tailscale_dns" in nets_of(n)}
+check(dns_members == {"pihole", "tailscale"}, "tailscale_dns deve contenere solo Pi-hole e Tailscale")
+check(nets.get("tailscale_dns", {}).get("internal") is True, "tailscale_dns deve essere interna")
+check((svc["pihole"].get("networks") or {}).get("tailscale_dns", {}).get("ipv4_address") == "10.89.29.2",
+      "IP stabile di Pi-hole per la route remota assente")
+check("dns" not in nets_of("tailscale"), "Unbound deve restare isolato da Tailscale")
+nginx_text = (ROOT / "nginx/default.conf").read_text()
+check("resolver 127.0.0.11" in nginx_text and "proxy_pass http://$backend_upstream;" in nginx_text,
+      "nginx deve risolvere il backend dopo i cambi di IP Docker")
 serve = json.loads((ROOT / "tailscale/serve.json").read_text().replace("${TS_CERT_DOMAIN}", "x.ts.net"))
 port_up: dict[int, str] = {}
 for host, h in serve["Web"].items():
