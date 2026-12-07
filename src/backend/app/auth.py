@@ -22,7 +22,7 @@ _fails: dict[str, deque[float]] = {}
 _fails_lock = Lock()
 
 
-def _too_many_failures(key: str, now: float) -> bool:
+def _too_many_failures(key: str, now: float, limit: int = MAX_FAILS) -> bool:
     with _fails_lock:
         recent = _fails.get(key)
         if recent is None:
@@ -35,7 +35,7 @@ def _too_many_failures(key: str, now: float) -> bool:
             recent = _fails[key] = deque()
         while recent and now - recent[0] >= WINDOW_S:
             recent.popleft()
-        if len(recent) >= MAX_FAILS:
+        if len(recent) >= limit:
             return True
         recent.append(now)
         return False

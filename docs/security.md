@@ -153,3 +153,7 @@ Per la procedura di verifica operativa e gli audit CVE vedere [audit-operativo.m
 ## Separazione del backend dai dati
 
 `hs_data_probe` è un processo senza rete e senza socket Docker. Monta i dati e l'archivio in sola lettura e risponde su un socket Unix con un insieme fisso di metadati: esistenza delle origini, stato del disco, presenza del dump Immich, data degli snapshot, spazio e permessi base. Non accetta percorsi arbitrari, non restituisce contenuti. Il backend monta soltanto il socket e il proprio volume panel, con filesystem read-only. Se il probe non risponde, le operazioni di backup falliscono senza partire; le statistiche disco possono essere temporaneamente assenti. La passphrase è montata soltanto nei job Restic, non nel pannello. Verificare su Linux reale la propagazione dei mount del disco esterno.
+
+## Disponibilità DNS e isolamento dei pannelli
+
+Pi-hole e Unbound, come Tailscale, non possono essere arrestati o riavviati dal pannello/Docker Gate; la manutenzione resta possibile dal terminale. Lo stato salvato non deve spegnerli al boot. Il controllo DNS richiede un resolver alternativo indipendente dall'host: vedi [setup Pi-hole](setup-pihole.md). Il limite login è per account normalizzato (10 tentativi/minuto) più un limite aggregato per sorgente (100/minuto); non ci si fida di intestazioni identitarie non verificate. Portainer resta amministrazione Docker completa: limitarlo agli amministratori con le Grants della tailnet, non pubblicarlo su Internet e non usare un account condiviso.

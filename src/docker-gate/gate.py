@@ -128,8 +128,12 @@ def request_path(target):
 def inspect_public(info):
     """Solo i campi usati dal pannello: niente Env, bind, comandi o credenziali."""
     conf = info.get("Config") or {}
+    # Docker SDK containers.run(detach=False) usa solo il tipo di log driver per leggere stdout.
+    # Non esporre LogConfig.Config (puo\' contenere credenziali) ne\' gli altri dati di HostConfig.
+    log_type = ((info.get("HostConfig") or {}).get("LogConfig") or {}).get("Type")
     return {**{k: info[k] for k in ("Id", "Name", "State", "RestartCount", "Image", "Created") if k in info},
-            "Config": {"Image": conf.get("Image"), "Labels": conf.get("Labels") or {}, "Tty": bool(conf.get("Tty"))}}
+            "Config": {"Image": conf.get("Image"), "Labels": conf.get("Labels") or {}, "Tty": bool(conf.get("Tty"))},
+            "HostConfig": {"LogConfig": {"Type": log_type}}}
 
 
 class Gate:
@@ -220,7 +224,7 @@ class Gate:
                 raise Deny("log: sono ammesse solo letture limitate senza follow")
         if method == "POST" and action == "start" and kind in ("panel", "job"):
             return
-        if method == "POST" and action in ("stop", "restart") and kind == "panel" and name != "tailscale":
+        if method == "POST" and action in ("stop", "restart") and kind == "panel" and name not in {"tailscale", "pihole", "unbound"}:
             return
         if method == "POST" and action == "wait" and kind == "job":
             return

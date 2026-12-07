@@ -134,7 +134,11 @@ class StandardUser(Credentials):
 
 
 def _check_password(request, username, password):
-    if _too_many_failures("password:" + _client_key(request), time.monotonic()):
+    # Dietro Serve molti client condividono l\'IP del proxy. Mantieni un limite per account
+    # e un tetto aggregato per proxy, senza fidarti di header di identita\' forniti dal browser.
+    now = time.monotonic()
+    if (_too_many_failures("password-source:" + _client_key(request), now, limit=100)
+            or _too_many_failures("password-user:" + username.strip().lower(), now)):
         raise HTTPException(429, "Troppi tentativi. Attendi un minuto.", headers={"Retry-After": "60"})
     return accounts.verify_password(username, password)
 

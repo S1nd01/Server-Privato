@@ -52,6 +52,16 @@ def test_azione_sul_singolo_container(action_api, monkeypatch):
     assert api.post("/api/services/tailscale/containers/tailscale/stop").status_code == 409
 
 
+@pytest.mark.parametrize("action", ["stop", "restart"])
+def test_dns_non_arrestabile_dal_pannello(action_api, action):
+    api, lookup, record = action_api
+    assert api.post(f"/api/services/pihole/{action}").status_code == 409
+    for name in ("pihole", "unbound"):
+        assert api.post(f"/api/services/pihole/containers/{name}/{action}").status_code == 409
+    lookup.assert_not_called()
+    record.assert_not_called()
+
+
 def test_richiesta_riavvio_facoltativa_e_unica(action_api, monkeypatch, tmp_path):
     api, _, _ = action_api
     request = tmp_path / "reboot.request"

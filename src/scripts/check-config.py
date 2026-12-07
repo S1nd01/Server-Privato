@@ -251,6 +251,14 @@ begin("esposizione")
 for port in svc["pihole"].get("ports") or []:
     if str(port.get("target")) == "80":
         check(port.get("host_ip") == "127.0.0.1", "Pi-hole web deve essere solo localhost")
+    if str(port.get("target")) == "53":
+        try:
+            ip = ipaddress.IPv4Address(port.get("host_ip") or "0.0.0.0")
+            safe = ip.is_loopback or any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+        except ipaddress.AddressValueError:
+            safe = False
+        check(safe, "Pi-hole DNS deve usare un IP IPv4 LAN privato specifico o loopback, mai 0.0.0.0/pubblico")
+check(SERVICES["pihole"].get("allow_stop") is False, "Pi-hole/Unbound non devono essere arrestabili dal pannello")
 check(svc["restic"].get("network_mode") == "none", "Restic locale deve essere senza rete")
 check(set(literal("src/docker-gate/gate.py", "BACKUP_SOURCES")) == set(SOURCES), "Sorgenti Restic divergenti fra gate e backend")
 check(list(literal("src/docker-gate/gate.py", "BACKUP_EXCLUDES")) == list(EXCLUDES), "Esclusioni Restic divergenti fra gate e backend")

@@ -117,6 +117,7 @@ SERVICES = {
         "scheme": "http",
         "url_port": 8053,
         "path": "/admin",
+        "allow_stop": False,  # DNS di rete: manutenzione dal terminale, non arresto accidentale dal pannello
     },
     "uptime-kuma": {
         "name": "Uptime Kuma",

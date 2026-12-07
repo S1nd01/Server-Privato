@@ -82,3 +82,13 @@ def test_conferma_riavvio_e_revoca_sessione(setup_accounts, tmp_path, monkeypatc
         assert login(admin, "admin", ADMIN_PASSWORD).status_code == 200
         accounts.save_user("admin", STANDARD_PASSWORD, admin=True)
         assert admin.get("/api/session").status_code == 401
+
+
+
+def test_limite_login_distinto_per_account_dietro_proxy(setup_accounts):
+    accounts.save_user("altro", STANDARD_PASSWORD, admin=False, services=["jellyfin"])
+    client = TestClient(main.app, base_url="https://localhost")
+    for _ in range(auth.MAX_FAILS):
+        assert login(client, "admin", "errata").status_code == 401
+    assert login(client, "ADMIN", ADMIN_PASSWORD).status_code == 429
+    assert login(client, "altro", STANDARD_PASSWORD).status_code == 200

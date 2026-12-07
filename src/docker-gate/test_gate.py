@@ -25,7 +25,7 @@ from gate import Config, Deny, Gate  # noqa: E402
 
 IMG = "restic/restic:latest"
 ENV = {
-    "GATE_CONTAINERS": "vaultwarden,tailscale,jellyfin",
+    "GATE_CONTAINERS": "vaultwarden,tailscale,jellyfin,pihole,unbound",
     "RESTIC_IMAGE": IMG,
     "RESTIC_REPO_DIR": "/mnt/disk/repo",
     "RESTIC_PASSWORD_FILE": "/home/u/.restic-pass",
@@ -89,6 +89,15 @@ def test_letture_e_azioni_sui_container_del_pannello():
         ok(g, "POST", f"/v1.44/containers/jellyfin/{a}")
     ok(g, "GET", "/containers/vaultwarden/json")
     ok(g, "GET", "/containers/vaultwarden/stats?stream=false&one-shot=true")
+
+
+@pytest.mark.parametrize("name", ["tailscale", "pihole", "unbound"])
+def test_servizi_critici_non_arrestabili(name):
+    g = make_gate({CID: {"Name": "/" + name, "Config": {"Labels": {}, "Image": "x"}}})
+    for ref in (name, CID):
+        for action in ("stop", "restart"):
+            no(g, "POST", f"/containers/{ref}/{action}")
+        ok(g, "POST", f"/containers/{ref}/start")
 
 
 def test_container_non_del_pannello_rifiutati():
@@ -271,7 +280,7 @@ def real(tmp_path_factory):
     work = tmp_path_factory.mktemp("gate")
     (work / "repo").mkdir()
     (work / "pass").write_text("segreto\n")
-    env = {**os.environ, "GATE_CONTAINERS": "vaultwarden,tailscale,jellyfin", "RESTIC_IMAGE": IMG_REAL,
+    env = {**os.environ, "GATE_CONTAINERS": "vaultwarden,tailscale,jellyfin,pihole,unbound", "RESTIC_IMAGE": IMG_REAL,
            "RESTIC_REPO_DIR": str(work / "repo"), "RESTIC_PASSWORD_FILE": str(work / "pass"),
            "HOST_DATA_DIR": str(work), "HOST_PHOTOS_DIR": str(work / "photos"), "LISTEN_PORT": "12375"}
     proc = subprocess.Popen([sys.executable, str(Path(gate.__file__))], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -421,8 +430,10 @@ def test_monitor_gate_and_inspect_redaction():
     no(monitor, "GET", f"/containers/{CID}/stats?stream=1")
     result = gate.inspect_public({"Id": CID, "State": {"Status": "running"},
                                   "Config": {"Env": ["TEST=secret"], "Labels": {"hs.kind": "backup"}, "Image": IMG},
+                                  "HostConfig": {"LogConfig": {"Type": "json-file", "Config": {"token": "secret"}}, "Binds": ["/private:/data"]},
                                   "Mounts": [{"Source": "/private"}]})
     assert result["Config"] == {"Image": IMG, "Labels": {"hs.kind": "backup"}, "Tty": False}
+    assert result["HostConfig"] == {"LogConfig": {"Type": "json-file"}}
     assert "Mounts" not in result
 
 
