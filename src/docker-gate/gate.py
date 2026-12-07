@@ -40,7 +40,29 @@ NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 JOB_NAME = "restic_job"
 JOB_LABEL = "hs.restic"
 GATE_LABEL = "hs.gate"   # lo aggiunge il filtro a ogni container che crea: cosi' riconosce i "suoi" anche senza nome (es. snapshots)
-RESTIC_SUBCOMMANDS = {"init", "backup", "forget", "check", "snapshots"}
+# Contratto con backup.py: nessuna opzione arbitraria o percorso fornito dal client.
+BACKUP_SOURCES = ["vaultwarden","immich/upload","pihole","jellyfin/config","seerr/config","radarr/config","sonarr/config","prowlarr/config","qbittorrent/config","recyclarr/config","maintainerr","bazarr/config","kuma","ntfy","beszel/data","unmanic/config","panel","tailscale","syncthing","romm/assets","romm/config","copyparty/cfg"]
+BACKUP_EXCLUDES = ["ntfy/cache.db*","seerr/config/logs","radarr/config/logs","radarr/config/MediaCover","sonarr/config/logs","sonarr/config/MediaCover","prowlarr/config/logs","qbittorrent/config/qBittorrent/logs","immich/upload/thumbs","immich/upload/encoded-video","vaultwarden/icon_cache","vaultwarden/tmp","jellyfin/config/log","maintainerr/logs","syncthing/config/index-*"]
+BACKUP_PREFIX = ["-r", "/repo", "backup", "--host", "homeserver", "--tag", "homeserver", "--exclude-caches", "--read-concurrency", "2"]
+FORGET_PREFIX = ["-r", "/repo", "forget", "--prune", "--host", "homeserver", "--tag", "homeserver", "--group-by", "host", "--keep-last"]
+
+
+def valid_restic_command(cmd):
+    if not isinstance(cmd, list) or not all(isinstance(x, str) for x in cmd):
+        return False
+    if cmd in (["-r", "/repo", "init"], ["-r", "/repo", "check"],
+               ["-r", "/repo", "check", "--read-data"],
+               ["-r", "/repo", "snapshots", "--json", "--host", "homeserver"]):
+        return True
+    if cmd[:-1] == FORGET_PREFIX:
+        return bool(re.fullmatch(r"[1-9][0-9]{0,3}", cmd[-1])) and int(cmd[-1]) >= 7
+    prefix = BACKUP_PREFIX + [x for e in BACKUP_EXCLUDES for x in ("--exclude", "/source/" + e)]
+    if cmd[:len(prefix)] != prefix:
+        return False
+    paths = cmd[len(prefix):]
+    allowed = {"/source/" + p for p in BACKUP_SOURCES} | {"/photos"}
+    return bool(paths) and len(paths) == len(set(paths)) and set(paths) <= allowed
+
 CREATE_ENV_KEYS = {"RESTIC_PASSWORD_FILE", "RESTIC_CACHE_DIR", "TZ", "GOMAXPROCS"}
 CREATE_LABEL_KEYS = {JOB_LABEL, "hs.kind"}
 # Chiavi del corpo di creazione che devono essere vuote (nulle, false, stringa o struttura vuota)
@@ -249,12 +271,26 @@ class Gate:
             if not _empty(data.get(k)):
                 raise Deny(f"create: il campo {k} deve essere vuoto")
         cmd = data.get("Cmd")
-        if not (isinstance(cmd, list) and len(cmd) >= 3 and all(isinstance(c, str) for c in cmd)
-                and cmd[:2] == ["-r", "/repo"] and cmd[2] in RESTIC_SUBCOMMANDS):
-            raise Deny("create: comando non ammesso (solo Restic su /repo)")
-        for e in data.get("Env") or []:
-            if not isinstance(e, str) or e.split("=", 1)[0] not in CREATE_ENV_KEYS:
+        if not valid_restic_command(cmd):
+            raise Deny("create: comando Restic non ammesso")
+        env = data.get("Env") or []
+        if not isinstance(env, list):
+            raise Deny("create: variabili non valide")
+        seen = set()
+        fixed = {"RESTIC_PASSWORD_FILE": "/run/restic-pass", "RESTIC_CACHE_DIR": "/cache", "GOMAXPROCS": "2"}
+        for e in env:
+            if not isinstance(e, str):
+                raise Deny("create: variabile non valida")
+            k, sep, v = e.partition("=")
+            if not sep or k in seen or k not in CREATE_ENV_KEYS:
                 raise Deny("create: variabile d'ambiente non ammessa")
+            if k in fixed and v != fixed[k]:
+                raise Deny("create: valore della variabile non ammesso")
+            if k == "TZ" and not re.fullmatch(r"[A-Za-z0-9_+./-]{1,100}", v):
+                raise Deny("create: TZ non valido")
+            seen.add(k)
+        if not set(fixed) <= seen:
+            raise Deny("create: mancano variabili obbligatorie")
         labels = data.get("Labels") or {}
         if not isinstance(labels, dict) or set(labels) - CREATE_LABEL_KEYS:
             raise Deny("create: etichetta non ammessa")
@@ -264,8 +300,8 @@ class Gate:
         hc = data.get("HostConfig") or {}
         if not isinstance(hc, dict) or set(hc) - HOSTCONFIG_KNOWN:
             raise Deny(f"create: HostConfig con campi non ammessi: {sorted(set(hc) - HOSTCONFIG_KNOWN) if isinstance(hc, dict) else hc}")
-        if hc.get("NetworkMode") not in (None, "", "default", "bridge"):
-            raise Deny("create: rete non ammessa")
+        if hc.get("NetworkMode") != "none":
+            raise Deny("create: solo network_mode none ammesso")
         if not isinstance(hc.get("CpuShares", 0), int) or isinstance(hc.get("CpuShares"), bool):
             raise Deny("create: CpuShares non valido")
         mounts = []
@@ -284,8 +320,19 @@ class Gate:
                 "Type": "bind" if src.startswith("/") else "volume",
                 "Source": src, "Target": target, "ReadOnly": mode == "ro",
             })
-        if mounts:
-            hc["Mounts"] = mounts
+        targets = {m["Target"] for m in mounts}
+        required = {"/repo", "/run/restic-pass", "/cache"}
+        if cmd[2] == "backup":
+            if any(p.startswith("/source/") for p in cmd[len(BACKUP_PREFIX):] if p in {"/source/" + x for x in BACKUP_SOURCES}):
+                required.add("/source")
+            if "/photos" in cmd:
+                required.add("/photos")
+        if targets != required or len(mounts) != len(targets):
+            raise Deny("create: montaggi mancanti, duplicati o non necessari")
+        hc["Mounts"] = mounts
+        hc["SecurityOpt"] = ["no-new-privileges:true"]
+        hc["PidsLimit"] = 256
+        data["HostConfig"] = hc
         data["Labels"] = {**labels, GATE_LABEL: "1"}
         return json.dumps(data).encode()
 
@@ -322,9 +369,16 @@ def _read_request(rfile):
             break
         name, _, value = h.decode("latin-1").partition(":")
         headers.append((name.strip(), value.strip()))
-    lower = {k.lower(): v for k, v in headers}
-    if "chunked" in lower.get("transfer-encoding", "").lower():
-        raise Deny("Transfer-Encoding: chunked non supportato")
+    lower = {}
+    for k, v in headers:
+        key = k.lower()
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", k) or key in lower or any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise Deny("intestazioni non valide o duplicate")
+        lower[key] = v
+    if "transfer-encoding" in lower:
+        raise Deny("Transfer-Encoding non supportato")
+    if version not in ("HTTP/1.0", "HTTP/1.1") or not target.startswith("/") or target.startswith("//") or any(ord(c) <= 32 or ord(c) >= 127 for c in target):
+        raise Deny("request target non valido")
     try:
         length = int(lower.get("content-length", "0") or 0)
     except ValueError:
@@ -332,6 +386,8 @@ def _read_request(rfile):
     if length < 0 or length > MAX_BODY:
         raise Deny("corpo troppo grande")
     body = rfile.read(length) if length else b""
+    if len(body) != length:
+        raise Deny("corpo incompleto")
     return method.upper(), target, version, headers, body
 
 
@@ -346,33 +402,12 @@ def _respond(sock: socket.socket, status: int, message: str) -> None:
 
 
 def _relay(client: socket.socket, upstream: socket.socket, idle: float = 900.0) -> None:
-    """Passa i byte nei due sensi finche' Docker chiude (vale anche per exec con Upgrade e per i log in diretta)."""
-    client_open = True
-    while True:
-        r, _, _ = select.select([upstream] + ([client] if client_open else []), [], [], idle)
-        if not r:
+    """Solo risposte da Docker. Mai inoltrare altri byte del client dopo la richiesta autorizzata."""
+    while select.select([upstream], [], [], idle)[0]:
+        data = upstream.recv(65536)
+        if not data:
             return
-        for s in r:
-            try:
-                data = s.recv(65536)
-            except OSError:
-                return
-            if s is upstream:
-                if not data:
-                    return
-                try:
-                    client.sendall(data)
-                except OSError:
-                    return
-            else:
-                if not data:
-                    client_open = False
-                    try:
-                        upstream.shutdown(socket.SHUT_WR)
-                    except OSError:
-                        pass
-                else:
-                    upstream.sendall(data)
+        client.sendall(data)
 
 
 def make_handler(gate: Gate):
@@ -395,13 +430,15 @@ def make_handler(gate: Gate):
                 return
             except (OSError, ValueError):
                 return
-            upgrade = any(k.lower() == "upgrade" for k, _ in headers)
-            out = [f"{method} {target} HTTP/1.1"]
-            for k, v in headers:
-                if not upgrade and k.lower() in ("connection", "proxy-connection", "keep-alive"):
-                    continue
-                out.append(f"{k}: {v}")
-            if not upgrade:
+            # Ricostruzione delle intestazioni: niente hop-by-hop o framing controllato dal client.
+            # L'upgrade dell'SDK serve solo per leggere l'output degli exec fissi, mai per stdin.
+            upgrade = method == "POST" and bool(re.fullmatch(r"(?:/v\d+(?:\.\d+)?)?/exec/[0-9a-f]{12,64}/start", urlsplit(target).path)) and any(k.lower() == "upgrade" for k, _ in headers)
+            out = [f"{method} {target} HTTP/1.1", "Host: localhost", f"Content-Length: {len(body)}"]
+            if body:
+                out.append("Content-Type: application/json")
+            if upgrade:
+                out += ["Connection: Upgrade", "Upgrade: tcp"]
+            else:
                 out.append("Connection: close")
             raw = ("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + body
             up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

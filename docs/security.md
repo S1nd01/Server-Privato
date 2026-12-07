@@ -140,3 +140,11 @@ solo Tailscale. `check-config.py` verifica profilo, capacità, montaggi e porta.
 Profilo `romm`, di solito spento ([romm.md](romm.md)). Due container: RomM (reti `romm` con Internet e `romm_db`) e MariaDB (solo `romm_db`,
 interna). Nessuna porta sul computer, accesso solo da Tailscale. Streamyfin ([streamyfin.md](streamyfin.md)) è solo un'app client e non
 aggiunge nulla al server. `check-config.py` verifica profili, reti, montaggi (solo `data/romm`) e assenza di porte.
+
+## Hardening del ramo security
+
+I job Restic locali sono senza rete e il gate valida i comandi completi, i montaggi e le variabili; non inoltra ulteriori richieste sulla connessione Docker. La retention minima è sette snapshot (non sostituisce una copia immutabile). La porta web Pi-hole è vincolata a localhost; il DNS resta configurabile. Le registrazioni Vaultwarden sono chiuse per impostazione predefinita: per il primo account abilitarle esplicitamente e richiuderle subito. I valori già presenti nel .env non vengono sovrascritti.
+
+**Correzione alla sezione Rete:** serve.json pubblica anche i pannelli amministrativi arr, qBittorrent, Portainer, Unmanic e Maintainerr nella tailnet. Gli account del pannello non autorizzano i singoli URL. Configurare Grants restrittivi nella console Tailscale, riservare le porte amministrative ai dispositivi fidati, attivare MFA sul provider di identità e verificare che Funnel sia disattivato. Non è possibile applicare questi criteri dal repository senza conoscere identità e dispositivi reali.
+
+Il socket diretto di Beszel agent, i mount ampi del backend e le credenziali leggibili via inspect rimangono rischi: vanno riprogettati e provati sull'host prima di rimuovere funzionalità. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.

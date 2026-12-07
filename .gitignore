@@ -6,3 +6,6 @@ backups/
 
 /src/frontend/node_modules/
 /src/frontend/dist/
+
+# Dati legacy: mai committare file personali o credenziali.
+homeserver-data/

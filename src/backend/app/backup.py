@@ -126,7 +126,7 @@ def _cfg() -> dict:
         "disk": os.environ.get("BACKUP_DISK_DIR", "").strip(),   # vuoto = archivio locale, senza disco da controllare
         "parent": os.environ.get("BACKUP_MOUNT_PARENT", "").strip() or (os.environ.get("HOST_DATA_DIR", "").rstrip("/") + "/backups"),
         "warn_days": _int_env("BACKUP_WARN_DAYS", 14),
-        "keep": {"last": max(1, _int_env("RESTIC_KEEP_LAST", 1))},
+        "keep": {"last": max(7, min(9999, _int_env("RESTIC_KEEP_LAST", 7)))},
     }
 
 
@@ -423,7 +423,7 @@ def start_job(client, kind: str) -> dict:
             c = client.containers.run(
                 cfg["image"], cmd, name=JOB_NAME, detach=True,
                 labels={LABEL: "1", "hs.kind": kind}, environment=_env(), volumes=vols,
-                use_config_proxy=False,
+                use_config_proxy=False, network_mode="none",
                 cpu_shares=256,  # priorita' bassa: se il server e' occupato i servizi passano avanti (default 1024)
             )
         except APIError as exc:
@@ -503,7 +503,7 @@ def _advance_retention(client) -> None:
             c = client.containers.run(
                 cfg["image"], cmd, name=JOB_NAME, detach=True,
                 labels={LABEL: "1", "hs.kind": kind}, environment=_env(),
-                volumes=_base_volumes(cfg), use_config_proxy=False, cpu_shares=256,
+                volumes=_base_volumes(cfg), use_config_proxy=False, network_mode="none", cpu_shares=256,
             )
             _set_pending(state, cfg, _job_info(c))
         except Exception:
@@ -656,7 +656,7 @@ def snapshots():
         out = client.containers.run(
             cfg["image"], ["-r", "/repo", "snapshots", "--json", "--host", HOST_TAG],
             detach=False, remove=True, stdout=True, stderr=False,
-            environment=_env(), volumes=_base_volumes(cfg), use_config_proxy=False,
+            environment=_env(), volumes=_base_volumes(cfg), use_config_proxy=False, network_mode="none",
         )
     except ContainerError as exc:
         raise HTTPException(502, f"restic: {_text(exc.stderr)[-300:] or 'errore sconosciuto'}")

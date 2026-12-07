@@ -234,6 +234,12 @@ for i, (a, sa) in enumerate(items):
 
 # ---------------------------------------------------------------- 6. esposizione e socket
 begin("esposizione")
+for port in svc["pihole"].get("ports") or []:
+    if str(port.get("target")) == "80":
+        check(port.get("host_ip") == "127.0.0.1", "Pi-hole web deve essere solo localhost")
+check(svc["restic"].get("network_mode") == "none", "Restic locale deve essere senza rete")
+check(set(literal("src/docker-gate/gate.py", "BACKUP_SOURCES")) == set(SOURCES), "Sorgenti Restic divergenti fra gate e backend")
+check(list(literal("src/docker-gate/gate.py", "BACKUP_EXCLUDES")) == list(EXCLUDES), "Esclusioni Restic divergenti fra gate e backend")
 LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR
 for n, s in svc.items():
     for p in s.get("ports") or []:

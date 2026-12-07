@@ -74,7 +74,7 @@ services:
       BACKUP_DISK_DIR: ${BACKUP_DISK_DIR:-}
       BACKUP_MOUNT_PARENT: ${BACKUP_MOUNT_PARENT:-${DATA_DIR}/backups}
       BACKUP_WARN_DAYS: ${BACKUP_WARN_DAYS:-14}
-      RESTIC_KEEP_LAST: ${RESTIC_KEEP_LAST:-1}
+      RESTIC_KEEP_LAST: ${RESTIC_KEEP_LAST:-7}
     volumes:
       # sola lettura: servono al backend per sapere cosa c'e' da salvare e se l'archivio e' pronto
       - ${DATA_DIR}:/data/datadir:ro
@@ -537,7 +537,7 @@ services:
     environment:
       TZ: ${TZ}
       DOMAIN: ${VW_DOMAIN:-http://localhost:8222}
-      SIGNUPS_ALLOWED: ${VW_SIGNUPS:-true}
+      SIGNUPS_ALLOWED: ${VW_SIGNUPS:-false}
       INVITATIONS_ALLOWED: "false"
       SHOW_PASSWORD_HINT: "false"
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
@@ -566,7 +566,7 @@ services:
       # DNS solo sul computer finche' non decidi di usarlo per tutta la rete (docs/pihole.md)
       - "${PIHOLE_DNS_BIND:-127.0.0.1}:53:53/tcp"
       - "${PIHOLE_DNS_BIND:-127.0.0.1}:53:53/udp"
-      - "${PIHOLE_WEB_BIND:-127.0.0.1}:8053:80/tcp"
+      - "127.0.0.1:8053:80/tcp"
     networks:
       tools:     # interfaccia web via Tailscale, aggiornamento delle liste
       dns:
@@ -1126,6 +1126,7 @@ services:
   restic:
     image: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
     profiles: ["tools"]
+    network_mode: none
     environment:
       RESTIC_REPOSITORY: /repo
       RESTIC_PASSWORD_FILE: /run/restic-pass

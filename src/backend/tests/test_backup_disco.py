@@ -283,13 +283,13 @@ def _prepare_retention(env, kind="backup", code=0, warnings=None):
     backup._save_state(state)
 
 
-def test_retention_conserva_solo_ultimo_snapshot(env):
+def test_retention_conserva_almeno_sette_snapshot(env):
     assert backup.build_forget_cmd(backup._cfg()["keep"]) == [
         "-r", "/repo", "forget", "--prune", "--host", "homeserver",
-        "--tag", "homeserver", "--group-by", "host", "--keep-last", "1",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last", "7",
     ]
     env.mp.setenv("RESTIC_KEEP_LAST", "0")
-    assert backup._cfg()["keep"]["last"] == 1
+    assert backup._cfg()["keep"]["last"] == 7
 
 
 def test_retention_verifica_prima_di_pulire(env):

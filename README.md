@@ -392,3 +392,7 @@ Server-Privato/
 - Spegnimento programmato e limiti di RAM calibrati sull'uso reale.
 - Navidrome per la musica.
 - Una copia dei backup fuori casa.
+
+## Sicurezza e migrazione dati legacy
+
+Prima di aggiornare un'installazione esistente, leggere [la guida di migrazione](docs/migrazione-dati.md) e [le verifiche di sicurezza](docs/security.md).

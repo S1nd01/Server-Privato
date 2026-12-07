@@ -60,15 +60,19 @@ def no(g, method, target, body=None):
         ok(g, method, target, body)
 
 
+def backup_cmd():
+    return gate.BACKUP_PREFIX + [x for e in gate.BACKUP_EXCLUDES for x in ("--exclude", "/source/" + e)] + ["/source/vaultwarden"]
+
+
 def good_create():
     return {
         "Hostname": None, "Domainname": None, "ExposedPorts": None, "User": None, "Tty": False, "OpenStdin": False,
         "StdinOnce": False, "AttachStdin": False, "AttachStdout": False, "AttachStderr": False,
-        "Env": ["RESTIC_PASSWORD_FILE=/run/restic-pass", "TZ=Europe/Rome", "GOMAXPROCS=2"],
-        "Cmd": ["-r", "/repo", "backup", "/source"], "Image": IMG,
+        "Env": ["RESTIC_PASSWORD_FILE=/run/restic-pass", "RESTIC_CACHE_DIR=/cache", "TZ=Europe/Rome", "GOMAXPROCS=2"],
+        "Cmd": backup_cmd(), "Image": IMG,
         "Volumes": {"/repo": {}, "/cache": {}, "/run/restic-pass": {}, "/source": {}},
         "NetworkDisabled": False, "Entrypoint": None, "WorkingDir": None,
-        "HostConfig": {"NetworkMode": "default", "CpuShares": 256, "Binds": [
+        "HostConfig": {"NetworkMode": "none", "CpuShares": 256, "Binds": [
             "/mnt/disk/repo:/repo:rw", "hs_restic_cache:/cache:rw", "/home/u/.restic-pass:/run/restic-pass:ro", "/srv/data:/source:ro"]},
         "NetworkingConfig": None, "MacAddress": None, "Labels": {"hs.restic": "1", "hs.kind": "backup"},
         "StopSignal": None, "Healthcheck": None, "StopTimeout": None, "Runtime": None,
@@ -337,15 +341,15 @@ def test_reale_job_di_backup_come_fa_il_backend(real):
             "hs_restic_cache": {"bind": "/cache", "mode": "rw"}, str(work): {"bind": "/source", "mode": "ro"}}
     env = {"RESTIC_PASSWORD_FILE": "/run/restic-pass", "RESTIC_CACHE_DIR": "/cache", "TZ": "Europe/Rome", "GOMAXPROCS": "2"}
     # come backup.start_job
-    c = client.containers.run(IMG_REAL, ["-r", "/repo", "backup", "/source"], name="restic_job", detach=True,
-                              labels={"hs.restic": "1", "hs.kind": "backup"}, environment=env, volumes=vols, cpu_shares=256, use_config_proxy=False)
+    c = client.containers.run(IMG_REAL, backup_cmd(), name="restic_job", detach=True,
+                              labels={"hs.restic": "1", "hs.kind": "backup"}, environment=env, volumes=vols, cpu_shares=256, use_config_proxy=False, network_mode="none")
     c.wait(timeout=30)
-    assert "restic -r /repo backup /source" in client.containers.get("restic_job").logs(tail=20).decode()
+    assert "restic -r /repo backup --host homeserver" in client.containers.get("restic_job").logs(tail=20).decode()
     assert client.containers.list(filters={"label": "hs.restic", "status": "running"}) == []
     client.containers.get("restic_job").remove(force=True)
     # come backup.snapshots (non detach, remove=True)
-    out = client.containers.run(IMG_REAL, ["-r", "/repo", "snapshots", "--json"], detach=False, remove=True, stdout=True,
-                                stderr=False, environment=env, use_config_proxy=False, volumes={k: v for k, v in vols.items() if v["bind"] in ("/repo", "/run/restic-pass", "/cache")})
+    out = client.containers.run(IMG_REAL, ["-r", "/repo", "snapshots", "--json", "--host", "homeserver"], detach=False, remove=True, stdout=True,
+                                stderr=False, environment=env, use_config_proxy=False, network_mode="none", volumes={k: v for k, v in vols.items() if v["bind"] in ("/repo", "/run/restic-pass", "/cache")})
     assert b"restic -r /repo snapshots --json" in out and b"segreto" in out
     # tentativi di evasione tramite l'SDK
     for kwargs in (
@@ -379,3 +383,30 @@ def test_pull_restic_fissato_per_digest():
     g = gate.Gate(config)
     ok(g, "POST", f"/images/create?fromImage=restic%2Frestic&tag={digest}")
     no(g, "POST", "/images/create?fromImage=restic%2Frestic&tag=latest")
+
+def test_restic_security_contract():
+    g = make_gate()
+    for change in (
+        lambda b: b["Cmd"].append("--unexpected-option"),
+        lambda b: b["Cmd"].append("/source/../secret"),
+        lambda b: b["Env"].append("RESTIC_PASSWORD_FILE=/tmp/other"),
+        lambda b: b["HostConfig"].update(NetworkMode="bridge"),
+        lambda b: b.update(Cmd=gate.FORGET_PREFIX + ["1"]),
+    ):
+        body = good_create()
+        change(body)
+        no(g, "POST", "/containers/create?name=restic_job", body)
+    out = json.loads(g.decide("POST", "/containers/create?name=restic_job", json.dumps(good_create()).encode()))
+    assert out["HostConfig"]["NetworkMode"] == "none"
+    assert out["HostConfig"]["PidsLimit"] == 256
+
+
+def test_http_rejects_ambiguous_framing():
+    import io
+    for raw in (
+        b"GET /_ping HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\n",
+        b"GET /_ping HTTP/1.1\r\nTransfer-Encoding: identity\r\n\r\n",
+        b"POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\na",
+    ):
+        with pytest.raises(gate.Deny):
+            gate._read_request(io.BytesIO(raw))
