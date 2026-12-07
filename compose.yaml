@@ -87,7 +87,6 @@ services:
         read_only: true
         bind:
           propagation: rslave
-      - ${RESTIC_PASSWORD_FILE:-/dev/null}:/data/restic-pass:ro
       - ${DATA_DIR}/panel:/data/panel   # stato del pannello (servizi spenti, ultima copia di backup)
     labels:
       - diun.enable=false   # immagine costruita in locale: niente da controllare su un registro
@@ -719,11 +718,33 @@ services:
       - tools
     restart: unless-stopped
 
-  # Rete "host" per misurare le schede di rete vere del computer. ECCEZIONE ai proxy: resta sul socket Docker. Il `:ro` limita
-  # il file, non le chiamate all'API (si possono comunque creare container): equivale a root, come Portainer e il backend.
-  # Non passa dal proxy perche' (1) in rete host non entra nelle reti interne dei proxy e andrebbe pubblicata una porta sul
-  # computer, e (2) con i proxy per socket sono segnalati scollegamenti dopo qualche ora (issue 11notes/docker-socket-proxy #10:
-  # proxy diverso, non verificato con questo). Da riprovare con docker-proxy-ro se serve toglierlo.
+  # Proxy Beszel: socket Unix dedicato, nessuna porta e nessuna API di scrittura.
+  beszel-proxy:
+    image: ${DOCKER_GATE_IMAGE:-python:3.12-alpine}
+    container_name: beszel-proxy
+    logging: *logging
+    init: true
+    command: ["python", "-I", "-u", "/app/gate.py"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 128
+    environment:
+      MONITOR_SOCKET: /monitor/docker.sock
+    volumes:
+      - ./src/docker-gate:/app:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - beszel_docker_api:/monitor
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.connect('/monitor/docker.sock'); s.sendall(b'GET /_ping HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n'); assert b'200' in s.recv(128)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # Conserva la rete host per le metriche delle interfacce; nessun accesso diretto al daemon.
   beszel-agent:
     image: ${BESZEL_AGENT_IMAGE:-henrygd/beszel-agent:latest}
     container_name: beszel-agent
@@ -734,12 +755,18 @@ services:
     environment:
       LISTEN: /beszel_socket/beszel.sock
       KEY: ${BESZEL_KEY:-}
+      DOCKER_HOST: unix:///monitor/docker.sock
     volumes:
       - ${DATA_DIR}/beszel/agent:/var/lib/beszel-agent
       - ${DATA_DIR}/beszel/socket:/beszel_socket
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - beszel_docker_api:/monitor:ro
+    security_opt:
+      - no-new-privileges:true
     depends_on:
-      - beszel
+      beszel:
+        condition: service_started
+      beszel-proxy:
+        condition: service_healthy
     restart: unless-stopped
 
   # ---------- Filtro del socket Docker per il backend (docs/security.md, sezione Socket Docker) ----------
@@ -763,7 +790,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-proxy,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1224,3 +1251,6 @@ networks:
     ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
+
+volumes:
+  beszel_docker_api:

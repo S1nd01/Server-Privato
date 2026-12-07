@@ -103,7 +103,7 @@ def nets_of(n):
     nm = s.get("network_mode") or ""
     if nm.startswith("service:"):   # usa la rete di un altro container (qBittorrent dietro gluetun): vale quella
         return nets_of(nm.split(":", 1)[1])
-    return {"<host>"} if nm == "host" else (set((s.get("networks") or {})) or {"default"})
+    return {"<host>"} if nm == "host" else (set() if nm == "none" else (set((s.get("networks") or {})) or {"default"}))
 
 
 def shares(a, b):
@@ -246,8 +246,13 @@ for n, s in svc.items():
         check(n in LAN_OK or p.get("host_ip") == "127.0.0.1",
               f"{n}: la porta {p.get('published')} e' pubblicata su {p.get('host_ip', '0.0.0.0')}, non su 127.0.0.1")
 sock = sorted(n for n, s in svc.items() if any(v.get("source") == "/var/run/docker.sock" for v in (s.get("volumes") or [])))
-expected_sock = ["beszel-agent", "docker-gate", "docker-proxy-ro", "docker-proxy-rw", "portainer"]
+expected_sock = ["beszel-proxy", "docker-gate", "docker-proxy-ro", "docker-proxy-rw", "portainer"]
 check(sock == expected_sock, f"montano il socket Docker: {sock}; attesi {expected_sock} (se e' voluto aggiorna docs/security.md e questo script)")
+
+bp, ba = svc["beszel-proxy"], svc["beszel-agent"]
+check(bp.get("network_mode") == "none" and not bp.get("ports"), "beszel-proxy non deve avere rete o porte")
+check((ba.get("environment") or {}).get("DOCKER_HOST") == "unix:///monitor/docker.sock", "Beszel deve usare il socket filtrato")
+check(not any(v.get("target") == "/data/restic-pass" for v in svc["backend"].get("volumes") or []), "il backend non deve poter leggere la passphrase Restic")
 
 # docker-gate: il backend non monta piu' il socket e parla solo col filtro; il filtro e' blindato e conosce esattamente i container del pannello
 be = svc.get(key("hs_backend") or "")

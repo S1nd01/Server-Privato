@@ -44,7 +44,6 @@ CACHE_VOLUME = "hs_restic_cache"
 # Percorsi visti da dentro il backend (montati da compose.yaml)
 LOCAL_DATA = Path("/data/datadir")
 LOCAL_PARENT = Path("/data/backup-parent")   # BACKUP_MOUNT_PARENT dell'host, montata in sola lettura con propagazione rslave
-LOCAL_PASS = Path("/data/restic-pass")
 LOCAL_PHOTOS = Path("/data/photos")
 STATE_FILE = Path("/data/panel/backup.json")   # ultima copia riuscita: a disco scollegato l'archivio non si puo' leggere
 MARKER = ".homeserver-backup"                  # sta solo sul disco di backup (lo crea src/scripts/backup-disco.sh)
@@ -188,8 +187,7 @@ def _problems(cfg: dict) -> list[str]:
                 p.append("La cartella dell'archivio non esiste" + (" sul disco: rilancia ./src/scripts/backup-disco.sh" if res["disk"] else ": creala e riavvia il backend"))
     if not cfg["password"]:
         p.append("RESTIC_PASSWORD_FILE non è impostato nel .env")
-    elif not (LOCAL_PASS.is_file() and LOCAL_PASS.stat().st_size > 0):
-        p.append("Il file della passphrase non esiste o è vuoto")
+    # La passphrase non è montata nel backend: Restic verifica il file al momento del job.
     if not cfg["data"]:
         p.append("HOST_DATA_DIR manca: controlla compose.yaml")
     return p

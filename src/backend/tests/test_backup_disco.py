@@ -62,7 +62,6 @@ def env(tmp_path, monkeypatch):
     (tmp_path / "pass").write_text("x" * 40)
     (tmp_path / "data").mkdir()
     monkeypatch.setattr(backup, "LOCAL_PARENT", local_parent)
-    monkeypatch.setattr(backup, "LOCAL_PASS", tmp_path / "pass")
     monkeypatch.setattr(backup, "LOCAL_DATA", tmp_path / "data")
     (tmp_path / "data" / "vaultwarden").mkdir()
     monkeypatch.setattr(backup, "LOCAL_PHOTOS", tmp_path / "nophotos")

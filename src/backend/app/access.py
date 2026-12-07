@@ -17,7 +17,6 @@ from . import accounts
 
 router = APIRouter(prefix="/api/access", tags=["accessi"])
 
-RESTIC_PASS = Path("/data/restic-pass")   # montato da compose.yaml (vuoto/assente se il backup non e' configurato)
 SCRIPT = "./src/scripts/recupera-credenziali.sh"
 
 # recovery: "mostra"  = e' salvata in chiaro sul server, si puo' rileggere
@@ -127,10 +126,7 @@ def _checks() -> dict[str, bool]:
     """Cio' che si puo' sapere senza leggere segreti. Mancante = nessun controllo possibile."""
     out: dict[str, bool] = {}
     out["pannello"] = accounts.admin_exists()
-    try:
-        out["restic"] = RESTIC_PASS.stat().st_size >= 20   # lo stesso minimo che pretende sync-env.sh
-    except OSError:
-        out["restic"] = False
+    # Restic verifica la passphrase nel job, non nel pannello.
     return out
 
 

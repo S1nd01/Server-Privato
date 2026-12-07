@@ -43,7 +43,7 @@ cambia nulla: limita il file del socket, non le richieste che ci passano sopra.
 |---|---|---|
 | Backend del pannello | limitato, per regole | tramite `docker-gate`: avvia/ferma i container del pannello, due `exec` fissi, il job di backup |
 | Portainer | completo | solo su richiesta (`docker compose --profile admin-tools up -d portainer`) |
-| Beszel agent | completo (il `:ro` è di facciata) | eccezione, vedi sotto |
+| Beszel agent | sola lettura filtrata | socket Unix dedicato fornito da `beszel-proxy` |
 | Diun | lettura di container e immagini | tramite `docker-proxy-ro` |
 | Autoheal | elenco e riavvio dei container | tramite `docker-proxy-rw` |
 
@@ -62,14 +62,13 @@ I due proxy (`tecnativa/docker-socket-proxy`) per Diun e Autoheal stanno su reti
 chiamate elencate in `compose.yaml` e rifiutano il resto: creare container, `exec`, volumi, reti, immagini.
 
 Limiti da conoscere:
-- **`docker-gate` non riscrive le risposte:** con `GET /containers/<nome>/json` chi controlla il backend legge anche le variabili d'ambiente dei container del pannello (password passate così comprese). Non può però crearne, entrarci a piacere o toccare il resto di Docker.
+- **`docker-gate` filtra inspect:** restituisce soltanto i metadati usati dal pannello; log e label possono comunque contenere dati sensibili.
 - **Non provato su un Raspberry** (provato su un demone Docker x86 con l'SDK del backend). Le regole sono quelle dell'API Docker di oggi: un cambio di SDK o di versione che aggiunga campi al corpo di creazione viene **rifiutato** (fallisce in modo sicuro) e si vede nei log; la correzione è in `CREATE_KNOWN` o `HOSTCONFIG_KNOWN`.
 - Un proxy per Diun e Autoheal toglie la scrittura, **non la lettura**: con `CONTAINERS=1` si leggono i dettagli di ogni container, comprese le variabili d'ambiente (e quindi le password passate così).
 - `ALLOW_RESTARTS` consente anche `stop` e `kill` di qualsiasi container: un Autoheal compromesso può fermare i servizi, non prenderne il controllo.
-- **Beszel agent resta sul socket.** Sta in rete host, quindi non entra nelle reti interne dei proxy e servirebbe pubblicare una porta sul computer; inoltre per i proxy
-  per socket sono segnalati scollegamenti dopo qualche ora (issue 11notes/docker-socket-proxy #10: proxy diverso, non verificato con questo). Se vuoi toglierlo dal socket,
-  prova `docker-proxy-ro` e tieni d'occhio i log dell'agente per un paio di giorni.
-- Un servizio compromesso con il socket completo (Portainer, Beszel agent) resta root sul server: per questo il pannello richiede un token e le porte sono locali.
+- **Beszel agent usa un proxy di sola lettura via socket Unix.** Rimane in rete host per le statistiche delle interfacce; non ha il socket Docker diretto. Il proxy non consente azioni, log o accesso ai file dei container.
+- Un servizio compromesso con il socket completo (Portainer e i proxy stessi) resta una superficie critica.
+
 
 ## Servizi aggiunti: scambio file, sincronizzazione, convertitore, VPN, copia fuori sede
 
@@ -147,4 +146,4 @@ I job Restic locali sono senza rete e il gate valida i comandi completi, i monta
 
 **Correzione alla sezione Rete:** serve.json pubblica anche i pannelli amministrativi arr, qBittorrent, Portainer, Unmanic e Maintainerr nella tailnet. Gli account del pannello non autorizzano i singoli URL. Configurare Grants restrittivi nella console Tailscale, riservare le porte amministrative ai dispositivi fidati, attivare MFA sul provider di identità e verificare che Funnel sia disattivato. Non è possibile applicare questi criteri dal repository senza conoscere identità e dispositivi reali.
 
-Il socket diretto di Beszel agent, i mount ampi del backend e le credenziali leggibili via inspect rimangono rischi: vanno riprogettati e provati sull'host prima di rimuovere funzionalità. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.
+Il socket diretto di Beszel agent e il montaggio della passphrase Restic nel backend sono stati rimossi; rimangono i mount ampi del backend, i segreti accessibili via Diun/Autoheal e i log. Verificare Beszel sul server dopo l'aggiornamento. Portainer resta un servizio privilegiato su richiesta. Verificare anche la versione Docker, le regole del firewall (incluse quelle Docker), il router e i backup remoti immutabili.

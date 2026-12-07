@@ -14,9 +14,8 @@ il CORPO delle richieste e decide caso per caso:
     (lo si riconosce interrogando Docker, non fidandosi del chiamante);
   * tutto il resto (immagini, volumi, reti, eventi, swarm, build, ...) e' rifiutato con 403.
 
-Resta un limite, da conoscere: la lettura dei dettagli di un container (`GET /containers/<nome>/json`) restituisce anche le sue
-variabili d'ambiente. Il filtro non riscrive le risposte: chi controlla il backend le puo' leggere. Non puo' invece creare
-container, entrare in altri container o toccare il resto di Docker.
+Le risposte inspect sono filtrate: non restituiscono le variabili d'ambiente o i bind. Log e metadati possono comunque
+contenere informazioni sensibili. La modalità MONITOR_SOCKET espone una API di sola lettura per Beszel.
 
 Solo libreria standard. Configurazione tramite variabili d'ambiente (vedi Config).
 """
@@ -31,6 +30,7 @@ import socket
 import socketserver
 import sys
 import threading
+import stat
 from urllib.parse import parse_qs, urlsplit
 
 HEX_ID = re.compile(r"[0-9a-f]{12,64}")
@@ -113,6 +113,25 @@ class Config:
         }
 
 
+def request_path(target):
+    parts = urlsplit(target)
+    raw = parts.path
+    if (parts.scheme or parts.netloc or parts.fragment or not re.fullmatch(r"/[A-Za-z0-9._/-]*", raw)
+            or "//" in raw or any(x in (".", "..") for x in raw.split("/"))):
+        raise Deny("percorso non canonico")
+    query = parse_qs(parts.query, keep_blank_values=True)
+    if any(len(values) != 1 for values in query.values()):
+        raise Deny("parametri duplicati")
+    return VERSION_PREFIX.sub("", raw), query
+
+
+def inspect_public(info):
+    """Solo i campi usati dal pannello: niente Env, bind, comandi o credenziali."""
+    conf = info.get("Config") or {}
+    return {**{k: info[k] for k in ("Id", "Name", "State", "RestartCount", "Image", "Created") if k in info},
+            "Config": {"Image": conf.get("Image"), "Labels": conf.get("Labels") or {}}}
+
+
 class Gate:
     def __init__(self, cfg: Config, upstream_json=None):
         self.cfg = cfg
@@ -157,9 +176,9 @@ class Gate:
     # ------------------------------------------------------------ regole
     def decide(self, method: str, target: str, body: bytes) -> bytes | None:
         """Lascia passare (None) o ritorna il corpo riscritto; rifiuta con Deny."""
-        parts = urlsplit(target)
-        path = VERSION_PREFIX.sub("", parts.path)
-        query = parse_qs(parts.query, keep_blank_values=True)
+        path, query = request_path(target)
+        if method in ("GET", "HEAD") and body:
+            raise Deny("lettura con corpo non ammessa")
         seg = [s for s in path.split("/") if s]
 
         if method in ("GET", "HEAD") and path in ("/_ping", "/version"):
@@ -201,7 +220,7 @@ class Gate:
                 raise Deny("log: sono ammesse solo letture limitate senza follow")
         if method == "POST" and action == "start" and kind in ("panel", "job"):
             return
-        if method == "POST" and action in ("stop", "restart") and kind == "panel":
+        if method == "POST" and action in ("stop", "restart") and kind == "panel" and name != "tailscale":
             return
         if method == "POST" and action == "wait" and kind == "job":
             return
@@ -337,6 +356,24 @@ class Gate:
         return json.dumps(data).encode()
 
 
+class MonitorGate(Gate):
+    """API minima di sola lettura per Beszel, esposta soltanto via socket Unix."""
+    def decide(self, method, target, body):
+        path, query = request_path(target)
+        if body or method not in ("GET", "HEAD"):
+            raise Deny("monitor: sola lettura")
+        if path in ("/_ping", "/version") and not query:
+            return
+        if method == "GET" and path in ("/containers/json", "/info") and not query:
+            return
+        if method == "GET" and re.fullmatch(r"/containers/[0-9a-f]{12,64}/json", path) and not query:
+            return
+        if method == "GET" and re.fullmatch(r"/containers/[0-9a-f]{12,64}/stats", path):
+            if query.get("stream") in (["0"], ["false"]) and set(query) <= {"stream", "one-shot"}:
+                return
+        raise Deny("monitor: endpoint non ammesso")
+
+
 class _UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, path: str, timeout: float = 10):
         super().__init__("localhost", timeout=timeout)
@@ -393,12 +430,17 @@ def _read_request(rfile):
 
 def _respond(sock: socket.socket, status: int, message: str) -> None:
     payload = json.dumps({"message": f"docker-gate: {message}"}).encode()
-    reason = {400: "Bad Request", 403: "Forbidden", 502: "Bad Gateway"}.get(status, "Error")
+    reason = {400: "Bad Request", 403: "Forbidden", 404: "Not Found", 502: "Bad Gateway"}.get(status, "Error")
     head = f"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {len(payload)}\r\nConnection: close\r\n\r\n"
     try:
         sock.sendall(head.encode() + payload)
     except OSError:
         pass
+
+
+def _json_response(sock, value):
+    body = json.dumps(value).encode("utf-8")
+    sock.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
 
 
 def _relay(client: socket.socket, upstream: socket.socket, idle: float = 900.0) -> None:
@@ -421,6 +463,19 @@ def make_handler(gate: Gate):
                     return
                 method, target, version, headers, body = req
                 new_body = gate.decide(method, target, body)
+                path, _ = request_path(target)
+                if method == "GET" and re.fullmatch(r"/containers/[^/]+/json", path):
+                    info = gate._http_json(path)
+                    if info is None:
+                        _respond(sock, 404, "container non trovato")
+                    else:
+                        _json_response(sock, inspect_public(info))
+                    return
+                if isinstance(gate, MonitorGate) and path == "/info":
+                    info = gate._http_json(path) or {}
+                    allowed = ("ID", "Name", "ServerVersion", "NCPU", "MemTotal", "OperatingSystem", "Architecture", "OSType", "Containers", "ContainersRunning", "ContainersPaused", "ContainersStopped", "Images", "Driver")
+                    _json_response(sock, {k: info[k] for k in allowed if k in info})
+                    return
                 if new_body is not None:
                     body = new_body
                     headers = [(k, v) for k, v in headers if k.lower() != "content-length"] + [("Content-Length", str(len(body)))]
@@ -465,6 +520,24 @@ class _Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main() -> None:
     cfg = Config()
+    monitor_socket = os.environ.get("MONITOR_SOCKET")
+    if monitor_socket:
+        class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+        if os.path.lexists(monitor_socket):
+            if not stat.S_ISSOCK(os.lstat(monitor_socket).st_mode):
+                raise SystemExit("MONITOR_SOCKET non è un socket")
+            os.unlink(monitor_socket)
+        old_umask = os.umask(0o177)
+        try:
+            srv = UnixServer(monitor_socket, make_handler(MonitorGate(cfg)))
+        finally:
+            os.umask(old_umask)
+        try:
+            srv.serve_forever()
+        finally:
+            srv.server_close()
+        return
     if not cfg.panel:
         raise SystemExit("GATE_CONTAINERS e' vuoto: nessun container ammesso")
     srv = _Server(("0.0.0.0", cfg.port), make_handler(Gate(cfg)))

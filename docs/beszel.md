@@ -43,3 +43,7 @@ nelle notifiche di Beszel usa il formato di Shoutrrr (`ntfy://utente:password@nt
 - Memoria: hub circa 50 MB, agente circa 15 MB (tetti a 256 e 128 MB). Sul Raspberry funziona senza problemi (immagini multi-architettura).
 - La **temperatura** si legge solo dove il sistema espone i sensori (Raspberry e molti PC; di solito non nella WSL).
 - Perdi la password del hub: `./src/scripts/recupera-credenziali.sh beszel LA_TUA_EMAIL`.
+
+## Hardening del socket Docker
+
+L'agente usa `DOCKER_HOST=unix:///monitor/docker.sock`, un socket di sola lettura esposto da `beszel-proxy` tramite volume dedicato, senza porta di rete. Il proxy consente statistiche, elenco e inspect ridotto. Le azioni e i log Docker dal pannello Beszel non sono consentiti. La modalità host resta per misurare le interfacce fisiche. Verificare che grafici e stato dei container si aggiornino dopo il cambio.

@@ -410,3 +410,24 @@ def test_http_rejects_ambiguous_framing():
     ):
         with pytest.raises(gate.Deny):
             gate._read_request(io.BytesIO(raw))
+
+def test_monitor_gate_and_inspect_redaction():
+    monitor = gate.MonitorGate(gate.Config(ENV))
+    ok(monitor, "GET", "/containers/json")
+    ok(monitor, "GET", f"/containers/{CID}/stats?stream=0&one-shot=1")
+    ok(monitor, "GET", f"/containers/{CID}/json")
+    no(monitor, "POST", f"/containers/{CID}/stop")
+    no(monitor, "GET", f"/containers/{CID}/archive")
+    no(monitor, "GET", f"/containers/{CID}/stats?stream=1")
+    result = gate.inspect_public({"Id": CID, "State": {"Status": "running"},
+                                  "Config": {"Env": ["TEST=secret"], "Labels": {"hs.kind": "backup"}, "Image": IMG},
+                                  "Mounts": [{"Source": "/private"}]})
+    assert result["Config"] == {"Image": IMG, "Labels": {"hs.kind": "backup"}}
+    assert "Mounts" not in result
+
+
+def test_canonical_paths_and_duplicate_query():
+    g = make_gate()
+    no(g, "GET", "/containers//jellyfin/json")
+    no(g, "GET", "/containers/jellyfin/json?size=1&size=0")
+    no(g, "POST", "/containers/tailscale/stop")

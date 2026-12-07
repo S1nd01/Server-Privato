@@ -136,7 +136,7 @@ SERVICES = {
     "beszel": {
         "name": "Beszel",
         "description": "Storico di CPU, RAM, dischi, rete e container del server, con grafici e avvisi",
-        "containers": ["beszel", "beszel-agent"],
+        "containers": ["beszel", "beszel-proxy", "beszel-agent"],
         "scheme": "http",
         "url_port": 8090,
     },
