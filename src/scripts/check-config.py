@@ -258,6 +258,9 @@ for port in svc["pihole"].get("ports") or []:
         except ipaddress.AddressValueError:
             safe = False
         check(safe, "Pi-hole DNS deve usare un IP IPv4 LAN privato specifico o loopback, mai 0.0.0.0/pubblico")
+dns_ports = [p for p in (svc["pihole"].get("ports") or []) if str(p.get("target")) == "53"]
+check({(str(p.get("published")), p.get("protocol", "tcp")) for p in dns_ports} == {("53", "tcp"), ("53", "udp")},
+      "Pi-hole deve pubblicare DNS LAN su 53 TCP e UDP")
 check(SERVICES["pihole"].get("allow_stop") is False, "Pi-hole/Unbound non devono essere arrestabili dal pannello")
 check(svc["restic"].get("network_mode") == "none", "Restic locale deve essere senza rete")
 check(set(literal("src/docker-gate/gate.py", "BACKUP_SOURCES")) == set(SOURCES), "Sorgenti Restic divergenti fra gate e backend")

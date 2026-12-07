@@ -7,7 +7,7 @@ Obiettivo realistico: un server in casa, raggiungibile da fuori **solo** via Tai
 
 Il pannello autentica gli utenti con username e password. L’admin gestisce il server. Gli utenti standard possono soltanto elencare e aprire i servizi loro assegnati. Il backend applica queste autorizzazioni a ogni chiamata protetta. La [guida agli account](account.md) copre installazione, recupero e migrazione.
 
-Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 12 ore e usano un cookie `Secure`, `HttpOnly` e `SameSite=Strict`. Nel database rimane l’hash della chiave casuale di sessione. Le richieste di scrittura del browser richiedono anche l’header `X-HomeServer-Request` e il limite ai tentativi di password è di 10 per minuto per client. Il riavvio dell’host richiede una conferma con la password admin.
+Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 12 ore e usano un cookie `Secure`, `HttpOnly` e `SameSite=Strict`. Nel database rimane l’hash della chiave casuale di sessione. Le richieste di scrittura del browser richiedono anche l’header `X-HomeServer-Request` e il limite ai tentativi di password è di 10 per minuto per account e 100 per minuto per sorgente. Il riavvio dell’host richiede una conferma con la password admin.
 
 ## Rete
 
@@ -18,12 +18,12 @@ Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 1
   `LAN_BIND_ADDR`: mettilo all'IP del server (meglio di `0.0.0.0`) solo se serve (es. TV, un familiare) e limita le porte con il firewall.
   Prima c'era un unico `BIND_ADDR` per tutti: con `0.0.0.0` apriva in LAN anche Unmanic e Maintainerr (senza password), qBittorrent e gli arr.
 - Il DNS di Pi-hole ascolta su `127.0.0.1` finché non decidi diversamente (`PIHOLE_DNS_BIND`).
-- Radarr, Sonarr, Prowlarr e qBittorrent sono pubblicati da `tailscale/serve.json` sulle porte 7878, 8989, 9696 e 8080: sono pannelli di amministrazione. Limita queste porte agli amministratori mediante le regole del tailnet; il login del pannello non protegge gli URL diretti.
+- Radarr, Sonarr, Prowlarr e qBittorrent sono pubblicati da `tailscale/serve.json` sulle porte 7878, 8989, 9696 e 8080: sono pannelli di amministrazione. Limita queste porte agli amministratori mediante le regole del tailnet (vedi [esempio Grants](tailscale-access.md)); il login del pannello non protegge gli URL diretti.
   Imposta in ciascuno un utente e una password al primo accesso (docs/seerr.md). Il Seerr raggiungibile da Tailscale usa gli utenti di Jellyfin.
 - Unmanic e Maintainerr non chiedono password di serie: stanno su `127.0.0.1` e si raggiungono solo da Tailscale. Beszel e il suo agente non pubblicano nulla in più
   (socket condiviso); l'agente monta il socket Docker (vedi *Socket Docker* sotto: il `:ro` non lo rende innocuo).
 - Unbound sta su una rete Docker privata (`10.89.53.0/28`) condivisa solo con Pi-hole e non pubblica porte. La nuova rete interna `tailscale_dns` collega solo Tailscale e Pi-hole, per una route opzionale `10.89.29.2/32`. I client devono avere accesso soltanto alla porta 53 TCP/UDP di quell'IP (nessun grant ampio che abiliti l'admin HTTP); vedi [setup Pi-hole](setup-pihole.md). Non attivare l'override prima del collaudo remoto.
-- Il container Tailscale non si ferma né si riavvia dal pannello: se ti colleghi tramite lui, perderesti l'accesso.
+- Tailscale, Pi-hole e Unbound non si fermano né si riavviano dal pannello: sono servizi critici. La manutenzione resta disponibile dal terminale locale.
 - Sulla WSL con rete "mirrored": non usare `-DefaultInboundAction Allow`; con `LAN_BIND_ADDR=127.0.0.1` non serve aprire nulla.
 - Gli indirizzi `.ts.net` finiscono nei registri pubblici dei certificati (Certificate Transparency): il nome è visibile,
   i contenuti no. Non metterci nomi che non vuoi rendere pubblici.

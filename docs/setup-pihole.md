@@ -14,6 +14,7 @@ Pi-hole è un server DNS: quando un dispositivo chiede "qual è l'indirizzo di q
 ```
 Telefono/PC ──(Tailscale)──▶ container tailscale ──▶ Pi-hole (10.89.29.2:53, rete Docker privata)
 Dispositivi di casa ───────(DHCP/DNS del router)───▶ Pi-hole
+Risoluzione alternativa ───────────────────────────▶ AdGuard DNS pubblico
 ```
 
 Solo le richieste DNS passano dal server: le pagine le scarica il dispositivo direttamente dalla sua connessione.
@@ -101,6 +102,8 @@ Sul PC e sul telefono controlla che non sia selezionato un exit node sul server.
 Fonte: https://tailscale.com/docs/reference/dns-in-tailscale.
 
 ## 4. Test
+
+Per Windows è disponibile lo script di collaudo `src/scripts/test-remote-dns.ps1` (non modifica la configurazione). Eseguilo da un PC collegato a un'altra rete con Tailscale attivo, prima con `-Mode Online -Homeserver <nome>.ts.net` e poi con `-Mode Outage` dopo aver fermato il server dal terminale fisico. Svuota la cache DNS prima della prova di guasto. Per le regole del tailnet vedi [accesso Tailscale](tailscale-access.md).
 
 Esci dalla rete di casa: dati mobili sul telefono, oppure PC collegato all'hotspot.
 
