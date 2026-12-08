@@ -16,7 +16,7 @@ from argon2.exceptions import VerifyMismatchError
 DB = Path("/data/panel/accounts.sqlite3")
 COOKIE = "hs_session"
 SESSION_SECONDS = 12 * 60 * 60
-ASSIGNABLE = frozenset({"immich", "jellyfin", "plex", "romm", "seerr", "scambio", "vaultwarden", "convertx"})
+ASSIGNABLE = frozenset({"immich", "jellyfin", "seerr", "scambio", "vaultwarden"})
 _hasher = PasswordHasher(time_cost=3, memory_cost=32768, parallelism=1)
 _dummy_hash = _hasher.hash(secrets.token_urlsafe(32))
 
