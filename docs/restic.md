@@ -55,7 +55,7 @@ Questi percorsi sono relativi a `DATA_DIR`:
 - `vaultwarden`, `immich/upload` (foto e dump automatici del database), `pihole`, `jellyfin/config`.
 - `seerr/config`, `radarr/config`, `sonarr/config`, `prowlarr/config`, `qbittorrent/config`, `recyclarr/config`, `maintainerr`, `bazarr/config`.
 - `kuma`, `ntfy`, `beszel/data`, `unmanic/config`, `panel`, `tailscale` (identità e indirizzo del server nella tailnet).
-- `syncthing`, `romm/assets`, `romm/config`, `copyparty/cfg`.
+- `syncthing`, `copyparty/cfg`.
 
 La libreria foto esterna viene inclusa quando è disponibile. Film, serie, download, ROM, Portainer e Diun sono esclusi.
 Miniature, video convertiti, registri e locandine di Radarr/Sonarr sono esclusi (si rigenerano).
