@@ -118,23 +118,6 @@ if immich_db_exists; then
   echo "NOTA: il database di Immich esiste gia'. Se Immich scrive 'password authentication failed', la password nel .env non e' quella con cui fu creato: lancia ./src/scripts/fix-immich-db.sh (non perde dati)." >&2
 fi
 
-# RomM (profilo "romm", docs/romm.md): password del database e chiave di sessione, generate una volta sola.
-# La password del database si genera solo se il database non esiste ancora (MariaDB prende in carico la sua cartella: proprietario diverso dal tuo).
-romm_db_exists() { local d="$data_dir/romm/db"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
-fill_secret() {   # fill_secret NOME BYTE_HEX: scrive il valore solo se manca nel .env
-  grep -qE "^$1=.+" .env && return 0
-  local v; v="$(openssl rand -hex "$2")"
-  if grep -q "^$1=" .env; then sed -i "s/^$1=.*/$1=$v/" .env; else echo "$1=$v" >> .env; fi
-  echo "Generato $1 nel .env."
-}
-fill_secret ROMM_AUTH_SECRET_KEY 32
-if ! romm_db_exists; then
-  fill_secret ROMM_DB_PASSWORD 16
-  fill_secret ROMM_DB_ROOT_PASSWORD 16
-elif ! grep -qE '^ROMM_DB_PASSWORD=.+' .env; then
-  echo "NOTA: il database di RomM esiste gia' ma nel .env manca ROMM_DB_PASSWORD: RomM non partira'. Rimetti la password con cui fu creato (docs/romm.md)." >&2
-fi
-
 if ! grep -qE '^PIHOLE_PASSWORD=.+' .env; then
   pw="$(openssl rand -hex 12)"
   sed -i "s/^PIHOLE_PASSWORD=.*/PIHOLE_PASSWORD=$pw/" .env
@@ -154,7 +137,7 @@ if grep -q '^RESTIC_SCHEDULE=' .env; then
 fi
 
 # ---------------------------------------------------------------- cartelle
-SUBDIRS=(jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config jdownloader/config media/downloads/jdownloader bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync convertx rclone gluetun plex/config romm/db romm/resources romm/redis romm/library romm/library/roms romm/assets romm/config)   # tienile uguali a src/backend/app/stats.py
+SUBDIRS=(jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config jdownloader/config media/downloads/jdownloader download-monitor/config download-monitor/state bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync rclone gluetun)   # tienile uguali a src/backend/app/stats.py
 
 make_dirs() {
   local d
