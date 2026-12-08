@@ -53,8 +53,8 @@ def _downloads_status(root):
             if not stat.S_ISREG(os.fstat(raw).st_mode):
                 raise ValueError("not a regular file")
             with os.fdopen(raw, "rb", closefd=False) as file:
-                body = file.read(MAX_RESPONSE // 2 + 1)
-            if len(body) > MAX_RESPONSE // 2:
+                body = file.read(1024 * 1024 + 1)
+            if len(body) > 1024 * 1024:
                 raise ValueError("snapshot too large")
             data = json.loads(body)
             if not isinstance(data, dict) or data.get("status") not in {"ready", "not_configured", "unavailable"}:
@@ -63,11 +63,20 @@ def _downloads_status(root):
             if not isinstance(updated, (int, float)) or not 0 <= time.time() - updated < 240:
                 return {"status": "stale", "notifications": "unknown"}
             # Expose only known snapshot fields, never caller-selected paths.
-            return {k: v for k, v in data.items() if k in {
+            result = {k: v for k, v in data.items() if k in {
                 "status", "notifications", "updated_at", "pending_notifications",
-                "downloads", "completed", "active_count", "download_speed", "upload_speed",
-                "total_download_speed", "total_upload_speed", "total_active", "total_completed",
+                "downloads", "recent", "active_count", "total_speed",
             }}
+            for key, limit in (("downloads", 200), ("recent", 10)):
+                rows = result.get(key, [])
+                if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                    raise ValueError("invalid transfer list")
+                result[key] = rows[:limit]
+            while len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode()) > MAX_RESPONSE - 128:
+                if not result["downloads"]:
+                    raise ValueError("snapshot too large")
+                result["downloads"].pop()
+            return result
     except FileNotFoundError:
         return {"status": "not_configured", "notifications": "not_configured"}
     except (OSError, ValueError):
