@@ -1342,3 +1342,49 @@ progress.danger {
 .control-input input {
   flex: 1 1 14rem;
 }
+
+
+/* Dashboard v2: navigation owns its overflow, never the entire page. */
+.homeserver-header .home-link { flex: 0 0 auto; }
+.homeserver-header .top-nav {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding-block: 2px 6px;
+}
+.homeserver-header .top-nav a { flex: 0 0 auto; white-space: nowrap; }
+.work-area, .work-area .content, .service-section { min-width: 0; }
+.service-section .service-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+}
+.service-section .service-card {
+  grid-template-rows: auto auto auto 1fr auto;
+  align-content: start;
+}
+.service-card .service-actions { flex-wrap: wrap; align-self: end; }
+.service-telemetry, .service-error { min-width: 0; display: grid; gap: 6px; }
+.service-telemetry small, .service-error small, .cpu-placeholder { color: var(--muted); font-size: 12px; }
+.service-error {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.service-error summary { cursor: pointer; }
+.service-error p { margin: 6px 0; max-height: 7em; overflow-y: auto; white-space: pre-wrap; }
+.cpu-trend { display: block; width: 100%; height: 54px; }
+.cpu-grid { fill: none; stroke: var(--line); stroke-width: 1; }
+.cpu-line { stroke: var(--amber); stroke-width: 1.5; stroke-linecap: round; }
+.cpu-point { fill: var(--amber); }
+.cpu-placeholder { display: grid; place-items: center; min-height: 54px; }
+@media (max-width: 760px) {
+  .homeserver-header .top-nav {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-block: 2px 6px;
+  }
+  .homeserver-header .top-nav a { white-space: normal; overflow-wrap: anywhere; }
+}
