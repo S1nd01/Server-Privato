@@ -35,3 +35,31 @@ def test_probe_rpc_and_fail_closed(monkeypatch, tmp_path):
     with pytest.raises(HTTPException):
         backup._existing_sources()
     assert stats._disks() == []
+
+
+def test_download_snapshot_only_fixed_path(monkeypatch, tmp_path):
+    import json
+    import time
+    monkeypatch.delenv("DATA_PROBE_SOCKET", raising=False)
+    monkeypatch.setattr(backup, "LOCAL_DATA", tmp_path)
+    assert probe.dispatch("downloads")["status"] == "not_configured"
+    state = tmp_path / "download-monitor" / "state"
+    state.mkdir(parents=True)
+    file = state / "status.json"
+    data = {"status": "ready", "updated_at": int(time.time()), "notifications": "ready",
+            "active_count": 1, "total_speed": 42, "downloads": [{"name": "test"}],
+            "recent": [{"name": "completed"}], "secret": "not returned"}
+    file.write_text(json.dumps(data))
+    result = probe.dispatch("downloads")
+    assert result["total_speed"] == 42 and result["recent"] == data["recent"]
+    assert result["downloads"] == data["downloads"] and "secret" not in result
+    data["updated_at"] -= 300
+    file.write_text(json.dumps(data))
+    assert probe.dispatch("downloads")["status"] == "stale"
+    file.unlink()
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps(data))
+    file.symlink_to(secret)
+    assert probe.dispatch("downloads")["status"] == "unavailable"
+    with pytest.raises(ValueError):
+        probe.dispatch("downloads /etc/passwd")
