@@ -125,11 +125,103 @@ function ServiceStatus({ service }) {
   );
 }
 
-function ServiceCard({ service, onAction, busy, onDetails }) {
+const ERROR_LEVEL = /\b(?:err|error|errors|errore|fatal|panic|critical)\b/i;
+
+function useServiceErrors(services) {
+  const [results, setResults] = useState({});
+  const targetsKey = JSON.stringify(services.map((service) => ({
+    id: service.id,
+    names: (service.containers || []).filter((c) => c.status !== "not_created").map((c) => c.name),
+  })));
+  useEffect(() => {
+    const controller = new AbortController();
+    const targets = JSON.parse(targetsKey);
+    let timer;
+    setResults({});
+    async function refresh() {
+      if (controller.signal.aborted) return;
+      if (!document.hidden) {
+        for (const { id, names } of targets) {
+          if (controller.signal.aborted || document.hidden) break;
+          let latest = null;
+          let incomplete = false;
+          for (const name of names) {
+            if (controller.signal.aborted || document.hidden) break;
+            try {
+              const data = await api(`/services/${encodeURIComponent(id)}/containers/${encodeURIComponent(name)}/logs?tail=100`, { signal: controller.signal });
+              incomplete ||= Boolean(data.truncated);
+              for (const line of (data.text || "").split("\n")) {
+                if (!ERROR_LEVEL.test(line)) continue;
+                const at = Date.parse(line.split(" ", 1)[0]);
+                if (!latest || (Number.isFinite(at) && at >= latest.at)) {
+                  latest = { name, line, at: Number.isFinite(at) ? at : -Infinity };
+                }
+              }
+            } catch {
+              incomplete = true;
+            }
+          }
+          if (controller.signal.aborted) return;
+          if (!document.hidden) setResults((previous) => ({ ...previous, [id]: { latest, incomplete, available: names.length > 0 } }));
+        }
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(refresh, 90000);
+    }
+    refresh();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [targetsKey]);
+  return results;
+}
+
+function LastError({ result }) {
+  return (
+    <div className="service-error">
+      <small>Ultimo errore rilevato (ultime 100 righe per container)</small>
+      {!result ? <span>Verifica in corso…</span> : result.latest ? (
+        <details><summary>{result.latest.name} · {Number.isFinite(result.latest.at) ? new Date(result.latest.at).toLocaleString("it-IT") : "data non disponibile"}</summary>
+          <p>{result.latest.line}</p>
+        </details>
+      ) : <span>{!result.available ? "Container non creati" : result.incomplete ? "Log non disponibili o incompleti" : "Nessun errore nelle righe esaminate"}</span>}
+      {result?.latest && result.incomplete && <small>Lettura parziale dei log</small>}
+    </div>
+  );
+}
+
+function CpuTrend({ history = [], value }) {
+  const points = history.filter((sample) => Number.isFinite(sample.value));
+  const first = history[0]?.at ?? 0;
+  const last = history.at(-1)?.at ?? first;
+  const x = (sample) => 4 + 192 * (sample.at - first) / Math.max(1, last - first);
+  const y = (sample) => 42 - Math.min(100, Math.max(0, sample.value)) * 0.38;
+  const segments = [];
+  let previous = null;
+  for (const sample of history) {
+    if (!Number.isFinite(sample.value)) { previous = null; continue; }
+    if (previous && sample.at - previous.at <= 45000) segments.push([previous, sample]);
+    previous = sample;
+  }
+  return (
+    <div className="service-telemetry">
+      <div className="resource-heading"><small>CPU host</small><strong>{Number.isFinite(value) ? value.toFixed(1) + "%" : "—"}</strong></div>
+      {points.length ? (
+        <svg className="cpu-trend" viewBox="0 0 200 46" role="img" aria-label="Andamento CPU host, scala da zero a cento per cento">
+          <path d="M4 4 H196 M4 23 H196 M4 42 H196" className="cpu-grid" />
+          {segments.map(([a, b]) => <line key={a.at + "-" + b.at} x1={x(a)} y1={y(a)} x2={x(b)} y2={y(b)} className="cpu-line" />)}
+          {points.map((sample, index) => <circle key={index} cx={x(sample)} cy={y(sample)} r="1.7" className="cpu-point" />)}
+        </svg>
+      ) : <span className="cpu-placeholder">In attesa di campioni</span>}
+      <small>Ultimi 10 minuti · sessione corrente · 0–100%</small>
+    </div>
+  );
+}
+
+function ServiceCard({ service, onAction, busy, onDetails, stats, history, error }) {
   return (
     <article className="service-card" aria-busy={busy}>
       <ServiceStatus service={service} />
       <h3 className="card-service-name">{service.name}</h3>
+      <CpuTrend value={stats?.cpu_host_percent} history={history} />
+      <LastError result={error} />
       <ServiceActions service={service} onAction={onAction} busy={busy}>
         <a
           className="button subtle"
@@ -156,7 +248,8 @@ function ServiceCard({ service, onAction, busy, onDetails }) {
   );
 }
 
-export function ServiceDetail({ service, stats, onAction, busy }) {
+export function ServiceDetail({ service, stats, history, onAction, busy }) {
+  const errors = useServiceErrors([service]);
   const warnings = (service.containers || []).filter(
     ({ name, status }) =>
       ["restarting", "dead"].includes(status) ||
@@ -200,6 +293,10 @@ export function ServiceDetail({ service, stats, onAction, busy }) {
             </div>
           </dl>
         )}
+      </Card>
+      <Card title="Monitoraggio CPU e log">
+        <CpuTrend value={stats?.cpu_host_percent} history={history} />
+        <LastError result={errors[service.id]} />
       </Card>
       <Card title="Container associati">
         {service.containers?.length ? (
@@ -328,65 +425,44 @@ export function ResourcesPage({ stats, services }) {
   );
 }
 
-export function ServicesPage({
-  services,
-  onAction,
-  busyServices,
-  modes,
-  onMode,
-  busyMode,
-  onDetails,
-}) {
+const SERVICE_GROUPS = [
+  ["Multimedia", ["jellyfin", "seerr", "maintainerr", "download", "plex", "romm"]],
+  ["Foto", ["immich", "immich-ml"]],
+  ["File e sincronizzazione", ["scambio", "syncthing", "convertx"]],
+  ["Rete e sicurezza", ["pihole", "tailscale", "vaultwarden"]],
+  ["Monitoraggio e amministrazione", ["uptime-kuma", "beszel", "portainer", "ntfy", "telegram"]],
+  ["Manutenzione e utility", ["manutenzione", "compressione"]],
+];
+
+export function ServicesPage({ services, stats, cpuHistory, onAction, busyServices, onDetails }) {
+  const errors = useServiceErrors(services);
+  const assigned = new Set(SERVICE_GROUPS.flatMap(([, ids]) => ids));
   const groups = [
-    {
-      title: "Servizi",
-      rows: services.filter((service) => service.group !== "utility"),
-    },
-    {
-      title: "Utility",
-      rows: services.filter((service) => service.group === "utility"),
-    },
+    ...SERVICE_GROUPS.map(([title, ids]) => ({ title, rows: services.filter((service) => ids.includes(service.id)) })),
+    { title: "Altri servizi", rows: services.filter((service) => !assigned.has(service.id)) },
   ];
   return (
     <div className="page-stack">
-      {modes.length > 0 && (
-        <div
-          className="mode-list service-modes"
-          aria-label="Modalità operative"
-        >
-          {modes.map((mode) => (
-            <button
-              className="button subtle"
-              key={mode.id}
-              disabled={busyMode}
-              title={mode.description}
-              onClick={() => onMode(mode)}
-            >
-              {mode.name}
-            </button>
-          ))}
-        </div>
-      )}
       {!services.length && <Empty>In attesa dell’elenco dei servizi…</Empty>}
-      {groups.map(
-        ({ title, rows }) =>
-          rows.length > 0 && (
-            <section className="service-section" aria-label={title} key={title}>
-              {title === "Utility" && <h2>{title}</h2>}
-              <div className="service-grid">
-                {rows.map((service) => (
-                  <ServiceCard
-                    key={service.id}
-                    service={service}
-                    busy={busyServices.has(service.id)}
-                    onAction={onAction}
-                    onDetails={onDetails}
-                  />
-                ))}
-              </div>
-            </section>
-          ),
-      )}
+      {groups.map(({ title, rows }) => rows.length > 0 && (
+        <section className="service-section" aria-label={title} key={title}>
+          <h2>{title}</h2>
+          <div className="service-grid">
+            {rows.map((service) => (
+              <ServiceCard
+                key={service.id}
+                service={service}
+                stats={stats?.services?.[service.id]}
+                history={cpuHistory?.[service.id]}
+                error={errors[service.id]}
+                busy={busyServices.has(service.id)}
+                onAction={onAction}
+                onDetails={onDetails}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
