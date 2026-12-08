@@ -136,8 +136,6 @@ services:
       - notify
       - files
       - sync
-      - convert
-      - romm
     restart: unless-stopped
 
   # ---------- Immich ----------
@@ -248,59 +246,6 @@ services:
       - "${LAN_BIND_ADDR:-${BIND_ADDR:-127.0.0.1}}:8096:8096"   # una delle due porte che possono stare in LAN (LAN_BIND_ADDR)
     networks:
       - media
-    labels:
-      - autoheal=true
-    restart: unless-stopped
-
-  # ---------- Plex (docs/plex.md) ----------
-  # Alternativa/complemento a Jellyfin sulla stessa cartella media (/media, in sola lettura): Radarr e Sonarr scrivono li', Plex legge.
-  # Profilo "plex": non parte con `up`. Accendilo dal pannello o con `docker compose --profile plex up -d plex`.
-  # L'immagine ufficiale parte come root e poi passa a PLEX_UID/PLEX_GID: per questo servono CHOWN, SETUID, SETGID, DAC_OVERRIDE e FOWNER
-  # (tutte le altre capacita' sono tolte). Nessuna porta aperta verso Internet: da fuori casa si passa da Tailscale (porta 32400).
-  plex:
-    image: ${PLEX_IMAGE:-plexinc/pms-docker:latest}
-    container_name: plex
-    profiles: ["plex"]
-    logging: *logging
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-      - DAC_OVERRIDE
-      - FOWNER
-    security_opt:
-      - no-new-privileges:true
-    cpus: "${PLEX_CPUS:-3}"
-    mem_limit: ${PLEX_MEM:-2g}
-    pids_limit: 512
-    environment:
-      TZ: ${TZ}
-      PLEX_UID: ${PUID:-1000}
-      PLEX_GID: ${PGID:-1000}
-      # Token valido pochi minuti (https://plex.tv/claim): serve solo al primo avvio per associare il server al tuo account
-      PLEX_CLAIM: ${PLEX_CLAIM:-}
-      # Indirizzo con cui i client Plex raggiungono il server da fuori casa (Tailscale), per esempio https://homeserver.tuarete.ts.net:32400
-      ADVERTISE_IP: ${PLEX_ADVERTISE_IP:-}
-    volumes:
-      - ${DATA_DIR}/plex/config:/config
-      # le trascodifiche stanno in RAM (conta nel limite di memoria): niente scritture continue sulla SD del Raspberry
-      - type: tmpfs
-        target: /transcode
-        tmpfs:
-          size: 536870912
-      - ${DATA_DIR}/media:/media:ro
-    ports:
-      - "${PLEX_BIND_ADDR:-127.0.0.1}:32400:32400"   # 127.0.0.1 = solo dal server; in LAN metti l'IP del server (docs/plex.md)
-    networks:
-      - media
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:32400/identity >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 90s
     labels:
       - autoheal=true
     restart: unless-stopped
@@ -763,7 +708,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -995,131 +940,6 @@ services:
       - autoheal=true   # l'immagine ha un suo controllo di salute
     restart: unless-stopped
 
-  # ---------- Utility: convertitore di file (docs/convertx.md) ----------
-  # ConvertX: converte immagini, documenti, audio e video dal browser. Elabora file che non controlli con programmi (FFmpeg,
-  # ImageMagick...) che in passato hanno avuto falle: per questo sta su una rete INTERNA (nessun accesso a Internet, nessun
-  # altro servizio), senza porte sul computer (si apre solo da Tailscale), con tetti di CPU, RAM e processi, e non parte con `up`
-  # (profilo "convertx"): lo accendi quando serve, dal pannello o con `docker compose --profile convertx up -d convertx`.
-  convertx:
-    image: ${CONVERTX_IMAGE:-ghcr.io/c4illin/convertx:latest}
-    container_name: convertx
-    profiles: ["convertx"]
-    logging: *logging
-    user: "${PUID:-1000}:${PGID:-1000}"
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: "${CONVERTX_CPUS:-2}"
-    cpu_shares: 128
-    mem_limit: ${CONVERTX_MEM:-1g}
-    pids_limit: 256
-    oom_score_adj: 500
-    environment:
-      TZ: ${TZ}
-      # JWT_SECRET non e' impostato apposta: ConvertX ne genera uno casuale a ogni avvio (dopo un riavvio devi rifare il login).
-      # Impostarlo vuoto sarebbe peggio: una chiave vuota firmerebbe le sessioni.
-      ACCOUNT_REGISTRATION: "false"
-      ALLOW_UNAUTHENTICATED: "false"
-      HTTP_ALLOWED: "false"
-      AUTO_DELETE_EVERY_N_HOURS: "${CONVERTX_DELETE_HOURS:-24}"   # i file caricati e convertiti si cancellano da soli
-    volumes:
-      - ${DATA_DIR}/convertx:/app/data
-    networks:
-      - convert
-    restart: unless-stopped
-
-  # ---------- RomM: libreria di ROM (docs/romm.md) ----------
-  # Organizza le ROM dei giochi che possiedi, con copertine e metadati, e le fa giocare dal browser. Profilo "romm": non parte con `up`.
-  # Accendilo dal pannello o con `docker compose --profile romm up -d romm`. Due reti: "romm" (con Internet, per i metadati; solo lui e
-  # Tailscale) e "romm_db" (INTERNA: il database non esce su Internet e non lo vede nessun altro).
-  romm-db:
-    image: ${ROMM_DB_IMAGE:-mariadb:11}
-    container_name: romm-db
-    profiles: ["romm"]
-    logging: *logging
-    # MariaDB parte come root, sistema la sua cartella e passa all'utente mysql: servono CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-      - DAC_OVERRIDE
-      - FOWNER
-    security_opt:
-      - no-new-privileges:true
-    cpus: "1"
-    mem_limit: ${ROMM_DB_MEM:-512m}
-    pids_limit: 256
-    environment:
-      TZ: ${TZ}
-      MARIADB_ROOT_PASSWORD: ${ROMM_DB_ROOT_PASSWORD:?ROMM_DB_ROOT_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-      MARIADB_DATABASE: romm
-      MARIADB_USER: romm-user
-      MARIADB_PASSWORD: ${ROMM_DB_PASSWORD:?ROMM_DB_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-    volumes:
-      - ${DATA_DIR}/romm/db:/var/lib/mysql
-    networks:
-      - romm_db
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      start_period: 30s
-      start_interval: 10s
-      interval: 30s
-      timeout: 5s
-      retries: 5
-    labels:
-      - autoheal=true
-    restart: unless-stopped
-
-  romm:
-    image: ${ROMM_IMAGE:-rommapp/romm:latest}
-    container_name: romm
-    profiles: ["romm"]
-    logging: *logging
-    user: "${PUID:-1000}:${PGID:-1000}"
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: "${ROMM_CPUS:-2}"
-    mem_limit: ${ROMM_MEM:-1g}
-    pids_limit: 512
-    environment:
-      TZ: ${TZ}
-      DB_HOST: romm-db
-      DB_NAME: romm
-      DB_USER: romm-user
-      DB_PASSWD: ${ROMM_DB_PASSWORD:?ROMM_DB_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-      ROMM_AUTH_SECRET_KEY: ${ROMM_AUTH_SECRET_KEY:?ROMM_AUTH_SECRET_KEY manca nel .env - lancia ./src/scripts/sync-env.sh}
-      # Fornitori di metadati: tutti facoltativi (docs/romm.md). Senza nessuno la scansione funziona, ma senza copertine e descrizioni.
-      IGDB_CLIENT_ID: ${ROMM_IGDB_CLIENT_ID:-}
-      IGDB_CLIENT_SECRET: ${ROMM_IGDB_CLIENT_SECRET:-}
-      SCREENSCRAPER_USER: ${ROMM_SCREENSCRAPER_USER:-}
-      SCREENSCRAPER_PASSWORD: ${ROMM_SCREENSCRAPER_PASSWORD:-}
-      RETROACHIEVEMENTS_API_KEY: ${ROMM_RETROACHIEVEMENTS_API_KEY:-}
-      STEAMGRIDDB_API_KEY: ${ROMM_STEAMGRIDDB_API_KEY:-}
-      HASHEOUS_API_ENABLED: "${ROMM_HASHEOUS:-true}"
-    volumes:
-      - ${DATA_DIR}/romm/resources:/romm/resources
-      - ${DATA_DIR}/romm/redis:/redis-data
-      - ${DATA_DIR}/romm/library:/romm/library
-      - ${DATA_DIR}/romm/assets:/romm/assets
-      - ${DATA_DIR}/romm/config:/romm/config
-    networks:
-      - romm
-      - romm_db
-    depends_on:
-      romm-db:
-        condition: service_healthy
-        restart: true
-    restart: unless-stopped
-
   # ---------- Strumenti (non partono con `up`) ----------
   # Ripristino da backup:   docker compose run --rm restic snapshots
   #                         docker compose run --rm restic restore latest --target /restore
@@ -1190,7 +1010,7 @@ networks:
   immich_db:       # database e cache di Immich: INTERNA, nessun accesso a Internet ne' agli altri servizi
     internal: true
     ipam: { config: [{ subnet: 10.89.12.0/28 }] }
-  media:           # Jellyfin, Plex, Seerr, Maintainerr, Radarr, Sonarr
+  media:           # Jellyfin, Seerr, Maintainerr, Radarr, Sonarr
     ipam: { config: [{ subnet: 10.89.13.0/27 }] }
   arr:             # download: qBittorrent, Prowlarr, FlareSolverr, Bazarr, Recyclarr, Radarr, Sonarr
     ipam: { config: [{ subnet: 10.89.14.0/27 }] }
@@ -1213,13 +1033,5 @@ networks:
     ipam: { config: [{ subnet: 10.89.21.0/29 }] }
   sync:            # Syncthing: solo lui e Tailscale
     ipam: { config: [{ subnet: 10.89.22.0/29 }] }
-  convert:         # ConvertX: INTERNA, elabora file non fidati e non deve uscire su Internet
-    internal: true
-    ipam: { config: [{ subnet: 10.89.23.0/29 }] }
-  romm:            # RomM: solo lui e Tailscale; esce su Internet per i metadati
-    ipam: { config: [{ subnet: 10.89.25.0/29 }] }
-  romm_db:         # database di RomM: INTERNA, solo RomM e il suo database
-    internal: true
-    ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
