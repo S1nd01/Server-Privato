@@ -106,6 +106,10 @@ Su un Raspberry con 8 GB i quattro strumenti di download occupano circa 1-1,5 GB
 **Download automatici** (un solo interruttore per tutti e quattro): spegnili quando non servono. Seerr e JellyBridge
 continuano a funzionare, ma le richieste restano in coda finché non riaccendi.
 
+## Monitoraggio dei download nel pannello
+
+La scheda Download mostra avanzamento, velocità, ETA e completamento. Per attivare il monitor e le notifiche via ntfy/Telegram, segui [download-monitor.md](download-monitor.md).
+
 ## Problemi comuni
 
 - **Errore di permessi** su una cartella: l'ha creata Docker come root. Lancia `./src/scripts/sync-env.sh`, ti propone il comando `chown` giusto.
