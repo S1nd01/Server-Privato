@@ -10,6 +10,7 @@ import { api } from "./api.js";
 import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
 import Controls from "./Controls.jsx";
+import Downloads from "./Downloads.jsx";
 import Login from "./Login.jsx";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
@@ -18,6 +19,7 @@ import Welcome from "./Welcome.jsx";
 const NAV = [
   { id: "users", label: "Utenti" },
   { id: "controls", label: "Controlli" },
+  { id: "downloads", label: "Download" },
   { id: "backup", label: "Backup" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
@@ -68,14 +70,13 @@ function DashboardApp() {
   const [authMessage, setAuthMessage] = useState("");
   const [services, setServices] = useState([]);
   const [stats, setStats] = useState(null);
-  const [modes, setModes] = useState([]);
+  const [cpuHistory, setCpuHistory] = useState({});
   const [backup, setBackup] = useState(null);
   const [snapshots, setSnapshots] = useState(null);
   const [logs, setLogs] = useState("");
   const [network, setNetwork] = useState(null);
   const [access, setAccess] = useState(null);
   const [busyServices, setBusyServices] = useState(() => new Set());
-  const [busyMode, setBusyMode] = useState(false);
   const refreshPending = useRef(false);
   const snapshotKey = useRef(null);
   const [busyJob, setBusyJob] = useState(false);
@@ -84,6 +85,10 @@ function DashboardApp() {
   const lastUpdated = lastUpdatedByPage[page];
   const [installPrompt, setInstallPrompt] = useState(null);
   const [refreshError, setRefreshError] = useState("");
+
+  useEffect(() => {
+    if (!admin) setCpuHistory({});
+  }, [admin]);
 
   const notify = useCallback((message) => {
     setToast(message);
@@ -98,6 +103,15 @@ function DashboardApp() {
   const loadStats = useCallback(async () => {
     const result = await api("/stats");
     setStats(result);
+    const now = Date.now();
+    setCpuHistory((previous) => {
+      const next = {};
+      for (const [id, usage] of Object.entries(result.services || {})) {
+        const samples = (previous[id] || []).filter((sample) => now - sample.at <= 600000);
+        next[id] = [...samples, { at: now, value: usage.cpu_host_percent ?? null }].slice(-40);
+      }
+      return next;
+    });
   }, []);
   const loadBackup = useCallback(async () => {
     const result = await api("/backup/status");
@@ -241,13 +255,6 @@ function DashboardApp() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!admin) return;
-    api("/modes")
-      .then(setModes)
-      .catch(() => setModes([]));
-  }, [admin]);
-
   async function serviceAction(service, action) {
     if (busyServices.has(service.id)) return;
     if (action === "stop" && !window.confirm("Arrestare " + service.name + "?"))
@@ -265,26 +272,6 @@ function DashboardApp() {
         next.delete(service.id);
         return next;
       });
-    }
-  }
-
-  async function applyMode(mode) {
-    if (
-      busyMode ||
-      !window.confirm("Applicare la modalità «" + mode.name + "»?")
-    )
-      return;
-    setBusyMode(true);
-    try {
-      const result = await api("/modes/" + mode.id + "/apply", {
-        method: "POST",
-      });
-      setServices(result.services || []);
-      notify("Modalità " + mode.name + " applicata");
-    } catch (error) {
-      notify(error.message);
-    } finally {
-      setBusyMode(false);
     }
   }
 
@@ -447,9 +434,8 @@ function DashboardApp() {
               services={services}
               onAction={serviceAction}
               busyServices={busyServices}
-              modes={modes}
-              onMode={applyMode}
-              busyMode={busyMode}
+              stats={stats}
+              cpuHistory={cpuHistory}
               onDetails={openService}
             />
           )}
@@ -461,6 +447,7 @@ function DashboardApp() {
               <ServiceDetail
                 service={selected}
                 stats={stats?.services?.[selected.id]}
+                history={cpuHistory[selected.id]}
                 onAction={serviceAction}
                 busy={busyServices.has(selected.id)}
               />
@@ -471,6 +458,7 @@ function DashboardApp() {
                   : "In attesa dell’elenco dei servizi…"}
               </p>
             ))}
+          {page === "downloads" && <Downloads />}
           {page === "controls" && <Controls services={services} onChanged={loadServices} />}
           {page === "backup" && (
             <BackupPage
