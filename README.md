@@ -86,6 +86,7 @@ Le porte sono pubblicate solo su `127.0.0.1`: dal telefono o da un altro PC si u
 | Seerr | Richieste di film e serie | 5055 | [seerr.md](docs/seerr.md) |
 | Radarr · Sonarr · Prowlarr | Film, serie, indexer | 7878 · 8989 · 9696 | [seerr.md](docs/seerr.md) |
 | qBittorrent | Client di download | 8080 | [seerr.md](docs/seerr.md) |
+| Download monitor | Avanzamento e notifiche di completamento via ntfy/Telegram | nessuna | [download-monitor.md](docs/download-monitor.md) |
 | Bazarr · FlareSolverr | Sottotitoli · sfide Cloudflare | 6767 · nessuna | [bazarr.md](docs/bazarr.md) |
 | Recyclarr | Profili di qualità di Radarr e Sonarr (TRaSH) | nessuna | [recyclarr.md](docs/recyclarr.md) |
 | Maintainerr | Pulizia della libreria, con le tue regole | 6246 | [maintainerr.md](docs/maintainerr.md) |
@@ -102,15 +103,12 @@ Le porte sono pubblicate solo su `127.0.0.1`: dal telefono o da un altro PC si u
 | Unmanic | Compressione video (di solito spento) | 8888 | [compressione.md](docs/compressione.md) |
 | Copyparty | Scambio file tra dispositivi (web e WebDAV), cartella `scambio` | 3923 (di serie solo sul server) | [scambio-file.md](docs/scambio-file.md) |
 | Syncthing | Sincronizza cartelle tra i tuoi dispositivi, solo via Tailscale | 8384 (sincronizzazione: Tailscale 22000) | [syncthing.md](docs/syncthing.md) |
-| ConvertX | Convertitore di file (rete interna, di solito spento) | solo Tailscale 3000 | [convertx.md](docs/convertx.md) |
-| Plex | Streaming sulla stessa libreria di Jellyfin (opzionale, di solito spento) | 32400 (127.0.0.1 o LAN con `PLEX_BIND_ADDR`, Tailscale) | [plex.md](docs/plex.md) |
-| RomM | Libreria di ROM con gioco nel browser (opzionale, di solito spento) | solo Tailscale 8085 | [romm.md](docs/romm.md) |
 | gluetun | VPN WireGuard per qBittorrent (opzionale, `compose.vpn.yml`) | nessuna | [vpn.md](docs/vpn.md) |
 | rclone | Copia fuori sede dell'archivio Restic (a richiesta, `backup-remoto.sh`) | nessuna | [backup-remoto.md](docs/backup-remoto.md) |
 | Tailscale | Accesso e proxy HTTPS | nessuna | [tailscale.md](docs/tailscale.md) |
 | Restic | Backup (parte a richiesta) | nessuna | [restic.md](docs/restic.md) |
 
-32 container, più Restic, rclone, ConvertX, Plex, RomM (con il suo database) e gluetun quando servono (ConvertX, Plex, RomM e gluetun si accendono dal pannello o con la VPN attiva). Unmanic (compressione) di solito resta spento: si accende dal pannello quando serve.
+Restic e rclone partono quando richiesti; gluetun è opzionale con la VPN. Unmanic può essere fermato singolarmente.
 
 ## Requisiti
 
@@ -201,7 +199,7 @@ Avvio parziale: `docker compose up -d --build frontend backend vaultwarden`.
 
 ## Accesso da telefono e PC
 
-Tailscale crea una rete privata tra i tuoi dispositivi e pubblica i servizi in HTTPS, senza aprire porte sul router e anche dietro CGNAT. Le porte pubblicate sono 16 e le elenca `tailscale/serve.json`.
+Tailscale crea una rete privata tra i tuoi dispositivi e pubblica i servizi in HTTPS, senza aprire porte sul router e anche dietro CGNAT. Le porte pubblicate sono elencate in `tailscale/serve.json`.
 
 1. Installa l'app Tailscale e accedi con lo stesso account.
 2. Apri `https://<nome>.<rete>.ts.net` per il pannello, oppure aggiungi la porta del servizio, per esempio `:8096` per Jellyfin.
@@ -211,17 +209,18 @@ Per un dispositivo senza Tailscale, come una TV con Jellyfin, serve `LAN_BIND_AD
 
 ## Il pannello
 
-Una PWA a quattro sezioni, in HTML e JavaScript senza librerie.
+Una PWA React compilata con Vite, con navigazione responsive e sezioni riservate all'amministratore.
 
 - **Controlli:** log dei container e comandi di amministrazione dal pannello ([guida](docs/controlli.md)).
-- **Servizi:** in alto i pulsanti delle **modalità** (Risparmio e Normale, [guida](docs/risparmio.md)); poi una scheda per gruppo con stato, CPU, RAM, tempo di attività, salute e riavvii; interruttori di avvio, arresto e riavvio; link "Apri". Mostra anche CPU, carico, RAM, dischi, temperatura e uptime del server.
+- **Servizi:** schede raggruppate per area, con stato, CPU host, grafico degli ultimi 10 minuti della sessione e ultimo errore rilevato nelle ultime 100 righe per container. Controlli individuali di avvio, arresto e riavvio; RAM, salute, riavvii e link Apri nei dettagli. La dashboard Admin mostra CPU, carico, RAM, dischi, temperatura e uptime del server.
+- **Download:** avanzamento, velocità, ETA e stato dei trasferimenti qBittorrent; notifica di completamento anche a browser chiuso. [Configura il monitor](docs/download-monitor.md).
 - **Backup:** prepara l'archivio, avvia il backup, pulisce le copie vecchie, controlla l'archivio e mostra log e copie esistenti.
 - **Rete:** stato di Tailscale, indirizzo HTTPS, dispositivi collegati e installazione dell'app.
 - **Accessi:** dove stanno le credenziali di ogni servizio e il comando per recuperarle. Il pannello non mostra e non reimposta nessuna password: il recupero si fa dal terminale del server con `./src/scripts/recupera-credenziali.sh` ([guida](docs/credenziali.md)).
 
 Il blocco **Utility** raccoglie le schede di servizio al server: **Manutenzione** (Diun e Autoheal, sempre accesi) e **Compressione video** (Unmanic, acceso solo quando serve). Un servizio entra nel blocco con `"group": "utility"` in `src/backend/app/services.py`.
 
-Gli interruttori sono il modo più semplice per risparmiare RAM: **Download automatici** (sei servizi), **Immich, riconoscimento** e **Compressione video** si spengono quando non servono. Tailscale non si ferma dal pannello, perché perderesti l'accesso.
+Gli interruttori sono il modo più semplice per risparmiare RAM: **Download automatici**, **Immich, riconoscimento** e **Compressione video** si spengono quando non servono. Tailscale non si ferma dal pannello, perché perderesti l'accesso.
 
 ## Dati e backup
 
@@ -234,7 +233,7 @@ data/
 ├── prowlarr/       qbittorrent/    bazarr/    kuma/    ntfy/    portainer/
 ├── unmanic/        diun/    recyclarr/    maintainerr/    beszel/
 ├── tailscale/      panel/    telegram/    syncthing/    sync/    scambio/
-├── copyparty/      convertx/    rclone/    gluetun/
+├── copyparty/      download-monitor/    rclone/    gluetun/
 └── backups/        restic · vaultwarden
 ```
 
@@ -264,7 +263,7 @@ Obiettivo realistico: un server in casa, raggiungibile da fuori **solo** via Tai
 
 ## Risorse e ottimizzazione
 
-- **Limiti di RAM:** Immich ML 3 GB e Unmanic 2 GB (prudenti, non misurati sul tuo server). Unmanic ha anche un tetto di 2 core (`UNMANIC_CPUS`). Il gruppo Download (qBittorrent, FlareSolverr, Radarr, Sonarr, Prowlarr, Bazarr) **non ha limiti**: per liberare risorse si spegne dal pannello, anche con la modalità Risparmio.
+- **Limiti di RAM:** Immich ML 3 GB e Unmanic 2 GB (prudenti, non misurati sul tuo server). Unmanic ha anche un tetto di 2 core (`UNMANIC_CPUS`). Il gruppo Download (qBittorrent, FlareSolverr, Radarr, Sonarr, Prowlarr, Bazarr) **non ha limiti**: per liberare risorse si spegne dal pannello.
 - **Priorità CPU bassa** per Immich ML, Unmanic, Diun e Autoheal.
 - **Protezione dall'esaurimento di RAM:** Vaultwarden e Tailscale sono gli ultimi a essere fermati da Linux.
 - **Log a rotazione:** 3 file da 10 MB per container.
@@ -317,6 +316,7 @@ docker compose --profile tools run --rm restic -r /repo snapshots    # copie di 
 Estrai il nuovo codice, tieni il tuo `.env`, poi `./src/scripts/start.sh`. Lo script mantiene i percorsi già configurati. Se sposti anche i dati, fermati prima con i servizi e aggiorna i percorsi assoluti nel `.env` dopo aver copiato i file.
 
 Dalle versioni precedenti:
+- **Dashboard v2:** Plex, RomM (anche il database) e ConvertX non fanno più parte del Compose, del pannello o di Tailscale. Le loro cartelle dati e le vecchie variabili nel tuo .env non vengono cancellate. RomM non viene più incluso nei nuovi backup Restic; conserva separatamente i suoi dati se ti servono prima della normale pulizia dei vecchi snapshot. Il monitor download richiede [configurazione iniziale](docs/download-monitor.md).
 - **Caddy** non c'è più. Vaultwarden si apre da `https://<nome>.<rete>.ts.net:8443`: imposta `VW_DOMAIN` nel `.env`; la cartella `data/caddy` si può cancellare.
 - **Portainer:** se aveva i dati in `homeserver-data/portainer`, copiali in `data/portainer` ([portainer.md](docs/portainer.md)).
 - **SteamCMD** è stato rimosso: se avevi giochi in `data/steam-games`, spostali o cancellali a mano.
@@ -333,7 +333,8 @@ Le rotte protette richiedono una sessione valida. Il backend risponde con `401` 
 | GET | `/api/session` | restituisce username e ruolo senza contattare Docker |
 | GET | `/api/services` · `/api/services/{id}` | stato dei gruppi di servizi (`immich`, `immich-ml`, `jellyfin`, `seerr`, `maintainerr`, `download`, `vaultwarden`, `pihole`, `uptime-kuma`, `ntfy`, `beszel`, `portainer`, `manutenzione`, `compressione`, `tailscale`) |
 | POST | `/api/services/{id}/start` · `stop` · `restart` | azione su un gruppo |
-| GET | `/api/modes` | le modalità del pannello (Risparmio, Normale) |
+| GET | `/api/downloads` | Stato e trasferimenti del monitor qBittorrent (admin) |
+| GET | `/api/modes` | API legacy delle modalità (non esposte nell'interfaccia) |
 | POST | `/api/modes/{id}/apply` | applica una modalità: accende o spegne in blocco i suoi gruppi |
 | GET | `/api/stats` | server (CPU, RAM, dischi, temperatura) e per servizio (CPU, RAM, uptime, salute, riavvii); segnala cartelle mancanti |
 | GET | `/api/tailscale/status` | stato Tailscale, indirizzo HTTPS, dispositivi |
@@ -371,13 +372,13 @@ Server-Privato/
 | Argomento | Guida |
 |---|---|
 | Foto | [immich.md](docs/immich.md) |
-| Film, serie e musica | [jellyfin.md](docs/jellyfin.md) · [seerr.md](docs/seerr.md) · [bazarr.md](docs/bazarr.md) · [recyclarr.md](docs/recyclarr.md) · [maintainerr.md](docs/maintainerr.md) |
+| Film, serie e musica | [download-monitor.md](docs/download-monitor.md) · [jellyfin.md](docs/jellyfin.md) · [seerr.md](docs/seerr.md) · [bazarr.md](docs/bazarr.md) · [recyclarr.md](docs/recyclarr.md) · [maintainerr.md](docs/maintainerr.md) |
 | Password | [vaultwarden.md](docs/vaultwarden.md) |
 | Rete e accesso | [tailscale.md](docs/tailscale.md) · [reti.md](docs/reti.md) · [pihole.md](docs/pihole.md) · [unbound.md](docs/unbound.md) · [raspberry.md](docs/raspberry.md) |
 | Controllo e notifiche | [uptime-kuma.md](docs/uptime-kuma.md) · [ntfy.md](docs/ntfy.md) · [telegram.md](docs/telegram.md) · [beszel.md](docs/beszel.md) · [portainer.md](docs/portainer.md) |
 | Utility | [manutenzione.md](docs/manutenzione.md) · [compressione.md](docs/compressione.md) · [risparmio.md](docs/risparmio.md) |
 | Backup e dischi | [restic.md](docs/restic.md) · [backup-remoto.md](docs/backup-remoto.md) · [smart.md](docs/smart.md) |
-| File e sincronizzazione | [scambio-file.md](docs/scambio-file.md) · [syncthing.md](docs/syncthing.md) · [convertx.md](docs/convertx.md) · [plex.md](docs/plex.md) · [romm.md](docs/romm.md) · [streamyfin.md](docs/streamyfin.md) |
+| File e sincronizzazione | [scambio-file.md](docs/scambio-file.md) · [syncthing.md](docs/syncthing.md) · [streamyfin.md](docs/streamyfin.md) |
 | VPN e accesso remoto | [vpn.md](docs/vpn.md) · [rustdesk.md](docs/rustdesk.md) |
 | Sicurezza e credenziali | [security.md](docs/security.md) · [credenziali.md](docs/credenziali.md) |
 | Risorse | [ottimizzazione.md](docs/ottimizzazione.md) |
