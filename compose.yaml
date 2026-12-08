@@ -642,6 +642,36 @@ services:
       - notify
     restart: unless-stopped
 
+  # Monitor dei download: sola lettura Web API qBittorrent, pubblicazione ntfy, nessuna porta.
+  download-monitor:
+    image: ${DOWNLOAD_MONITOR_IMAGE:-python:3.12-alpine}
+    container_name: download-monitor
+    logging: *logging
+    init: true
+    user: "${PUID:-1000}:${PGID:-1000}"
+    command: ["python", "-I", "-u", "/app/monitor.py"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    pids_limit: 32
+    cpu_shares: 128
+    environment:
+      TZ: ${TZ}
+      NTFY_TOPIC: ${TELEGRAM_NTFY_TOPIC:-homeserver}
+    volumes:
+      - ./src/download-monitor:/app:ro
+      - ${DATA_DIR}/download-monitor/config:/config:ro
+      - ${DATA_DIR}/download-monitor/state:/state
+    networks: [arr, notify]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/state/status.json')<240 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   # ---------- Monitoraggio delle risorse (docs/beszel.md) ----------
   # Storico di CPU, RAM, dischi, rete, temperatura e container. L'agente parla con il hub tramite un socket condiviso
   # (nessuna porta in piu'). Il primo utente amministratore si crea nel hub, subito dopo l'avvio.
@@ -708,7 +738,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,download-monitor,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
