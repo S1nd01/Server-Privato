@@ -41,7 +41,7 @@ JOB_NAME = "restic_job"
 JOB_LABEL = "hs.restic"
 GATE_LABEL = "hs.gate"   # lo aggiunge il filtro a ogni container che crea: cosi' riconosce i "suoi" anche senza nome (es. snapshots)
 # Contratto con backup.py: nessuna opzione arbitraria o percorso fornito dal client.
-BACKUP_SOURCES = ["vaultwarden","immich/upload","pihole","jellyfin/config","seerr/config","radarr/config","sonarr/config","prowlarr/config","qbittorrent/config","recyclarr/config","maintainerr","bazarr/config","kuma","ntfy","beszel/data","unmanic/config","panel","tailscale","syncthing","romm/assets","romm/config","copyparty/cfg"]
+BACKUP_SOURCES = ["vaultwarden","immich/upload","pihole","jellyfin/config","seerr/config","radarr/config","sonarr/config","prowlarr/config","qbittorrent/config","recyclarr/config","maintainerr","bazarr/config","kuma","ntfy","beszel/data","unmanic/config","panel","tailscale","syncthing","copyparty/cfg"]
 BACKUP_EXCLUDES = ["ntfy/cache.db*","seerr/config/logs","radarr/config/logs","radarr/config/MediaCover","sonarr/config/logs","sonarr/config/MediaCover","prowlarr/config/logs","qbittorrent/config/qBittorrent/logs","immich/upload/thumbs","immich/upload/encoded-video","vaultwarden/icon_cache","vaultwarden/tmp","jellyfin/config/log","maintainerr/logs","syncthing/config/index-*"]
 BACKUP_PREFIX = ["-r", "/repo", "backup", "--host", "homeserver", "--tag", "homeserver", "--exclude-caches", "--read-concurrency", "2"]
 FORGET_PREFIX = ["-r", "/repo", "forget", "--prune", "--host", "homeserver", "--tag", "homeserver", "--group-by", "host", "--keep-last"]
