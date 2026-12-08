@@ -68,7 +68,7 @@ SUBDIRS = shlex.split(m.group(1))
 
 env = dict(os.environ, DATA_DIR=MARK)
 if not (ROOT / ".env").exists():   # senza .env servono almeno le variabili obbligatorie del compose
-    env.update(TZ="UTC", PIHOLE_PASSWORD="x", IMMICH_DB_PASSWORD="x", ROMM_DB_PASSWORD="x", ROMM_DB_ROOT_PASSWORD="x", ROMM_AUTH_SECRET_KEY="x")
+    env.update(TZ="UTC", PIHOLE_PASSWORD="x", IMMICH_DB_PASSWORD="x")
 BASE_FILES = ["compose.yaml"] + (["compose.override.yml"] if (ROOT / "compose.override.yml").exists() else [])   # come li carica compose di serie
 
 
@@ -213,25 +213,25 @@ needs = [
     ("immich_server", "immich_postgres"), ("immich_server", "immich_redis"), ("immich_server", "immich_machine_learning"),
     ("jellyfin", "seerr"), ("seerr", "jellyfin"), ("seerr", "radarr"), ("seerr", "sonarr"),
     ("maintainerr", "jellyfin"), ("maintainerr", "seerr"), ("maintainerr", "radarr"), ("maintainerr", "sonarr"),
-    ("radarr", "qbittorrent"), ("radarr", "prowlarr"), ("radarr", "jellyfin"), ("radarr", "plex"), ("radarr", "ntfy"),
-    ("sonarr", "qbittorrent"), ("sonarr", "prowlarr"), ("sonarr", "jellyfin"), ("sonarr", "plex"), ("sonarr", "ntfy"),
+    ("radarr", "qbittorrent"), ("radarr", "prowlarr"), ("radarr", "jellyfin"), ("radarr", "ntfy"),
+    ("sonarr", "qbittorrent"), ("sonarr", "prowlarr"), ("sonarr", "jellyfin"), ("sonarr", "ntfy"),
     ("prowlarr", "radarr"), ("prowlarr", "sonarr"), ("prowlarr", "flaresolverr"),
     ("bazarr", "radarr"), ("bazarr", "sonarr"), ("recyclarr", "radarr"), ("recyclarr", "sonarr"),
+    ("download-monitor", "qbittorrent"), ("download-monitor", "ntfy"),
     ("pihole", "unbound"), ("diun", "ntfy"), ("ntfy-telegram", "ntfy"), ("diun", "docker-proxy-ro"), ("autoheal", "docker-proxy-rw"), ("backend", "docker-gate"),
 ]
 for a, b in needs:
     check(shares(a, b) is True, f"dipendenza rotta: {a} -> {b} non condividono nessuna rete")
 for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
-    for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
+    for p in ("vaultwarden", "jellyfin", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
-                     ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
+                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("rclone", set()),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
     got = {n for n in svc if n != k and nets_of(n) & nets_of(k)}
     check(got == allowed, f"{who} e' raggiungibile da {sorted(got)}, attesi {sorted(allowed)}")
-for n in ("immich_db", "dockerproxy_ro", "dockerproxy_rw", "dockerproxy_api", "convert", "romm_db"):
+for n in ("immich_db", "dockerproxy_ro", "dockerproxy_rw", "dockerproxy_api"):
     check(nets.get(n, {}).get("internal") is True, f"la rete {n} deve essere internal")
 check(nets.get("backup_out", {}).get("internal") is not True, "la rete backup_out deve avere accesso a Internet (rclone carica l'archivio fuori sede)")
 subs = {}
@@ -265,7 +265,7 @@ check(SERVICES["pihole"].get("allow_stop") is False, "Pi-hole/Unbound non devono
 check(svc["restic"].get("network_mode") == "none", "Restic locale deve essere senza rete")
 check(set(literal("src/docker-gate/gate.py", "BACKUP_SOURCES")) == set(SOURCES), "Sorgenti Restic divergenti fra gate e backend")
 check(list(literal("src/docker-gate/gate.py", "BACKUP_EXCLUDES")) == list(EXCLUDES), "Esclusioni Restic divergenti fra gate e backend")
-LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty", "plex"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR; Plex PLEX_BIND_ADDR
+LAN_OK = {"jellyfin", "seerr", "pihole", "copyparty"}   # Jellyfin e Seerr seguono LAN_BIND_ADDR; Pi-hole ha PIHOLE_DNS_BIND / PIHOLE_WEB_BIND; Copyparty COPYPARTY_BIND_ADDR
 for n, s in svc.items():
     for p in s.get("ports") or []:
         check(n in LAN_OK or p.get("host_ip") == "127.0.0.1",
@@ -458,53 +458,15 @@ if sy:
     check(nets_of("syncthing") == {"sync"}, f"syncthing deve stare solo nella rete sync, sta in {sorted(nets_of('syncthing'))}")
     check(sy.get("user"), "syncthing: deve girare con un utente non root (user:)")
     check(str((sy.get("environment") or {}).get("STGUIADDRESS")) == "0.0.0.0:8384", "syncthing: STGUIADDRESS deve essere 0.0.0.0:8384 (l'interfaccia deve raggiungere Tailscale)")
-px = svc.get(key("plex") or "")
-check(px is not None, "manca il servizio plex")
-if px:
-    check(px.get("profiles") == ["plex"], "plex deve avere il profilo plex (non parte con `up`)")
-    check("ALL" in (px.get("cap_drop") or []), "plex: deve avere cap_drop ALL")
-    check(set(px.get("cap_add") or []) <= {"CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER"}, f"plex: capacita' extra non ammesse: {sorted(set(px.get('cap_add') or []) - {'CHOWN', 'SETUID', 'SETGID', 'DAC_OVERRIDE', 'FOWNER'})}")
-    check("no-new-privileges:true" in (px.get("security_opt") or []), "plex: deve avere no-new-privileges")
-    check(not px.get("privileged") and "/var/run/docker.sock" not in str(px.get("volumes")), "plex: ne' privilegiato ne' con il socket Docker")
-    check("${PLEX_BIND_ADDR:-127.0.0.1}:32400:32400" in compose_text, "plex: la porta deve seguire PLEX_BIND_ADDR con 127.0.0.1 come valore di serie")
-    check(nets_of("plex") == {"media"}, f"plex deve stare solo nella rete media, sta in {sorted(nets_of('plex'))}")
-    check(all(px.get(k) for k in ("mem_limit", "cpus", "pids_limit")), "plex: servono mem_limit, cpus e pids_limit")
-    pv = {v.get("target"): v for v in px.get("volumes") or []}
-    check(set(pv) == {"/config", "/transcode", "/media"}, f"plex: monta {sorted(pv)}, attesi /config, /transcode, /media")
-    check(pv.get("/media", {}).get("read_only") is True, "plex: /media deve essere in sola lettura (Radarr e Sonarr scrivono, Plex legge)")
-    check(pv.get("/transcode", {}).get("type") == "tmpfs", "plex: /transcode deve essere tmpfs (niente scritture continue sulla SD)")
-
-
-for rn in ("romm", "romm-db"):
-    rs_ = hardened(rn, ro=False)
-    if rs_:
-        check(rs_.get("profiles") == ["romm"], f"{rn} deve avere il profilo romm (non parte con `up`)")
-        check(not rs_.get("ports"), f"{rn} non deve pubblicare porte (si apre solo da Tailscale)")
-        check(all(rs_.get(k) for k in ("mem_limit", "cpus", "pids_limit")), f"{rn}: servono mem_limit, cpus e pids_limit")
-        check(set(rs_.get("cap_add") or []) <= {"CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER"}, f"{rn}: capacita' extra non ammesse")
-rm_ = svc.get(key("romm") or "")
-if rm_:
-    check(nets_of("romm") == {"romm", "romm_db"}, f"romm deve stare nelle reti romm e romm_db, sta in {sorted(nets_of('romm'))}")
-    check(nets_of("romm-db") == {"romm_db"}, f"romm-db deve stare solo nella rete romm_db, sta in {sorted(nets_of('romm-db'))}")
-    rvol = {v.get("target"): v for v in rm_.get("volumes") or []}
-    check(set(rvol) == {"/romm/resources", "/redis-data", "/romm/library", "/romm/assets", "/romm/config"}, f"romm: monta {sorted(rvol)}")
-    check(all(str(v.get("source", "")).split("/romm/")[0].endswith("") and "/romm/" in str(v.get("source")) for v in rvol.values()), "romm: tutti i montaggi devono stare in data/romm (mai /media o altre cartelle)")
-    rd = (rm_.get("depends_on") or {}).get("romm-db") or {}
-    check(rd.get("condition") == "service_healthy", "romm deve aspettare che il database sia sano (service_healthy)")
-    check("romm-db" in str(literal("src/backend/app/services.py", "SERVICES")["romm"]["containers"][0]), "services.py: il database di RomM deve partire prima di RomM")
-
-
-cx = hardened("convertx", ro=False)
-if cx:
-    check(cx.get("profiles") == ["convertx"], "convertx deve avere il profilo convertx (non parte con `up`)")
-    check(not cx.get("ports"), "convertx non deve pubblicare porte (rete interna: si apre solo da Tailscale)")
-    check(nets_of("convertx") == {"convert"}, f"convertx deve stare solo nella rete convert, sta in {sorted(nets_of('convertx'))}")
-    check(all(cx.get(k) for k in ("mem_limit", "cpus", "pids_limit")), "convertx: servono mem_limit, cpus e pids_limit")
-    cxe = cx.get("environment") or {}
-    check("JWT_SECRET" not in cxe, "convertx: JWT_SECRET non va impostato nel compose (se vuoto firmerebbe le sessioni con una chiave vuota)")
-    check(str(cxe.get("ACCOUNT_REGISTRATION")) == "false" and str(cxe.get("ALLOW_UNAUTHENTICATED")) == "false" and str(cxe.get("HTTP_ALLOWED")) == "false",
-          "convertx: ACCOUNT_REGISTRATION, ALLOW_UNAUTHENTICATED e HTTP_ALLOWED devono restare false")
-    check(not any(v.get("target") != "/app/data" and v.get("type") == "bind" for v in cx.get("volumes") or []), "convertx: l'unico montaggio ammesso e' /app/data")
+dm = hardened("download-monitor")
+if dm:
+    check(nets_of("download-monitor") == {"arr", "notify"}, "download-monitor: solo reti arr e notify")
+    check(not dm.get("ports"), "download-monitor: nessuna porta pubblicata")
+    check(dm.get("user"), "download-monitor: deve girare come utente non root")
+    mv = {v.get("target"): v for v in dm.get("volumes") or []}
+    check(set(mv) == {"/app", "/config", "/state"} and mv.get("/app", {}).get("read_only") and mv.get("/config", {}).get("read_only"), "download-monitor: codice e credenziali in sola lettura, solo stato scrivibile")
+for retired in ("plex", "romm", "romm-db", "convertx"):
+    check(key(retired) is None, f"{retired}: servizio rimosso, non deve comparire nel compose")
 rc = svc.get(key("rclone") or "")
 check(rc is not None, "manca il servizio rclone")
 if rc:
@@ -520,7 +482,7 @@ if rc:
 check(not [n for n, c in svc.items() if "NET_ADMIN" in (c.get("cap_add") or []) or c.get("privileged")], "nel compose di serie nessun container deve avere NET_ADMIN o privilegi (e' per gluetun, in compose.vpn.yml)")
 env_ex = (ROOT / ".env.example").read_text()
 check(re.search(r"^COMPOSE_FILE=", env_ex, re.M) is None, ".env.example non deve contenere COMPOSE_FILE: lo scrive vpn-setup.sh solo se la VPN e' attiva")
-for var in ("COPYPARTY_BIND_ADDR", "CONVERTX_CPUS", "CONVERTX_MEM", "RCLONE_REMOTE", "BACKUP_REMOTO_MAX_DELETE", "SMART_TEMP_WARN", "SMART_NTFY_TOPIC",
+for var in ("COPYPARTY_BIND_ADDR", "RCLONE_REMOTE", "BACKUP_REMOTO_MAX_DELETE", "SMART_TEMP_WARN", "SMART_NTFY_TOPIC",
             "WIREGUARD_ADDRESSES", "WIREGUARD_PUBLIC_KEY", "WIREGUARD_ENDPOINT_IP", "WIREGUARD_KEY_FILE"):
     check(re.search(rf"^{var}=", env_ex, re.M) is not None, f".env.example non documenta {var}")
 for sc in ("backup-remoto.sh", "copyparty-setup.sh", "syncthing-setup.sh", "smart-check.sh", "vpn-setup.sh", "vpn-test.sh"):
