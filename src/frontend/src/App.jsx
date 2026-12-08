@@ -10,6 +10,7 @@ import { api } from "./api.js";
 import { AccountPage, StandardServices } from "./Accounts.jsx";
 import BackupPage from "./Backup.jsx";
 import Controls from "./Controls.jsx";
+import Downloads from "./Downloads.jsx";
 import Login from "./Login.jsx";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
@@ -18,6 +19,7 @@ import Welcome from "./Welcome.jsx";
 const NAV = [
   { id: "users", label: "Utenti" },
   { id: "controls", label: "Controlli" },
+  { id: "downloads", label: "Download" },
   { id: "backup", label: "Backup" },
   { id: "network", label: "Rete" },
   { id: "access", label: "Accessi" },
@@ -456,6 +458,7 @@ function DashboardApp() {
                   : "In attesa dell’elenco dei servizi…"}
               </p>
             ))}
+          {page === "downloads" && <Downloads />}
           {page === "controls" && <Controls services={services} onChanged={loadServices} />}
           {page === "backup" && (
             <BackupPage
