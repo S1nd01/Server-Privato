@@ -437,8 +437,7 @@ jmounts = {v.get("target"): v for v in jd.get("volumes") or []}
 check(set(jmounts) == {"/config", "/output"} and
       jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
       jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
-      all(v.get("type") == "bind" and not v.get("read_only") and
-          (v.get("bind") or {}).get("create_host_path") is False for v in jmounts.values()),
+      all(no_host_path(v) and not v.get("read_only") for v in jmounts.values()),
       "JDownloader: solo due mount dedicati e directory preesistenti")
 check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy")
       == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
