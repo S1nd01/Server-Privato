@@ -71,11 +71,10 @@ Limiti da conoscere:
   prova `docker-proxy-ro` e tieni d'occhio i log dell'agente per un paio di giorni.
 - Un servizio compromesso con il socket completo (Portainer, Beszel agent) resta root sul server: per questo il pannello richiede un token e le porte sono locali.
 
-## Servizi aggiunti: scambio file, sincronizzazione, convertitore, VPN, copia fuori sede
+## Servizi aggiunti: scambio file, sincronizzazione, VPN, copia fuori sede
 
 - **Copyparty** ([scambio-file.md](scambio-file.md)): condivide solo `data/scambio`; un solo account, nessun accesso anonimo; configurazione in sola lettura e obbligatoria per partire; `read_only`, nessuna capacità, utente non root. Sulla LAN (se abiliti `COPYPARTY_BIND_ADDR`) il traffico è HTTP.
 - **Syncthing** ([syncthing.md](syncthing.md)): scoperta globale, relay, UPnP e scoperta in LAN spenti; la porta 22000 non è pubblicata sul computer (la inoltra Tailscale); utente e password impostati da `syncthing-setup.sh`.
-- **ConvertX** ([convertx.md](convertx.md)): elabora file non fidati, quindi rete interna senza Internet, nessuna porta, tetti di CPU/RAM/processi, file cancellati dopo 24 ore, spento di serie.
 - **gluetun** ([vpn.md](vpn.md)): è l'**unico container con `NET_ADMIN`** (firewall e tunnel). Sta solo in `arr`; la chiave WireGuard è un segreto in un file con permessi 600, non una variabile; `check-config.py` impedisce che altri container ottengano `NET_ADMIN` o privilegi.
 - **rclone** ([backup-remoto.md](backup-remoto.md)): l'archivio è montato in sola lettura; gira come root con la sola capacità `DAC_OVERRIDE` (per leggere i file di Restic, che sono di root); vive nella rete `backup_out`, senza altri container. La sua configurazione (credenziali del servizio remoto) sta in `data/rclone`, fuori dal backup. Limite: se il server è compromesso, il remoto segue il locale: servono versioni o blocco degli oggetti sul servizio remoto.
 - **Controllo dischi** ([smart.md](smart.md)): è uno script sul computer, non un container: nessun accesso ai dischi in più per un servizio.
@@ -128,15 +127,7 @@ La password admin del pannello e il token di `/admin` di Vaultwarden sono conser
 - Il backup Restic parte solo dall'amministratore e il disco esterno va scollegato a lavoro finito: collegato di continuo non protegge da ransomware o scariche (docs/restic.md).
 - Account Vaultwarden creato ⇒ `VW_SIGNUPS=false`. Master password lunga e unica, con 2FA.
 
-## Plex (opzionale)
 
-Profilo `plex`, di solito spento ([plex.md](plex.md)). Rete `media`, nessuna rete con contenuti non fidati. L'immagine ufficiale parte come
-root e passa al vostro utente: capacità limitate a `CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE` e `FOWNER`, `no-new-privileges`, libreria in
-sola lettura. Dipende da plex.tv per l'accesso. L'accesso remoto integrato di Plex (porta aperta sul router) non va usato: da fuori casa
-solo Tailscale. `check-config.py` verifica profilo, capacità, montaggi e porta.
+## Monitor download
 
-## RomM (opzionale)
-
-Profilo `romm`, di solito spento ([romm.md](romm.md)). Due container: RomM (reti `romm` con Internet e `romm_db`) e MariaDB (solo `romm_db`,
-interna). Nessuna porta sul computer, accesso solo da Tailscale. Streamyfin ([streamyfin.md](streamyfin.md)) è solo un'app client e non
-aggiunge nulla al server. `check-config.py` verifica profili, reti, montaggi (solo `data/romm`) e assenza di porte.
+Il processo `download-monitor` gira senza privilegi, con filesystem radice in sola lettura, nessuna porta e nessun socket Docker. Sta sulle sole reti `arr` e `notify`, legge la Web API autenticata di qBittorrent e pubblica su ntfy con un token dedicato di sola scrittura. Il backend legge una fotografia locale tramite il mount dati già in sola lettura; non si unisce a `arr`. Le credenziali sono file privati, mai esposte dalle API. I titoli dei download non sono inviati a Telegram salvo scelta esplicita. Vedi [download-monitor.md](download-monitor.md).
