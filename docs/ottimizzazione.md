@@ -17,7 +17,6 @@ la sezione **Servizi** del pannello: ogni scheda mostra CPU e memoria del suo gr
 | Rotazione dei log | `compose.yaml` (`x-logging`) | 3 file da 10 MB per container invece di log senza fine |
 | Priorità CPU (`cpu_shares`) | `compose.yaml` | conta solo se il server è occupato: Immich ML, Unmanic, Diun e Autoheal cedono il passo a Jellyfin e Vaultwarden. Il gruppo Download non ha più priorità ridotta |
 | Limiti di RAM | `compose.yaml` | Immich ML 3 GB, Unmanic 2 GB, Diun 128 MB, Autoheal 64 MB. Il gruppo Download (qBittorrent, FlareSolverr, Radarr, Sonarr, Prowlarr, Bazarr) non ha limiti |
-| Modalità Risparmio | pannello, [risparmio.md](risparmio.md) | con un tocco spegne Immich e il gruppo Download; "Tutto acceso" li riaccende |
 | Tetto di CPU | `compose.yaml` | Unmanic al massimo 2 core (`UNMANIC_CPUS` nel `.env`), così la compressione non soffoca Jellyfin |
 | Riavvio di ciò che non risponde | Autoheal, [manutenzione.md](manutenzione.md) | solo i container con controllo di salute e l'etichetta `autoheal=true` |
 | Protezione dall'esaurimento della RAM (`oom_score_adj`) | `compose.yaml` | se la memoria finisce, Linux ferma prima Immich ML e FlareSolverr; Vaultwarden e Tailscale sono gli ultimi |
@@ -50,6 +49,5 @@ I nomi delle voci possono cambiare tra versioni.
 
 ## Non ancora fatto
 
-- **Altre modalità del pannello** (per esempio "Solo foto"): la modalità Risparmio c'è già, si possono definire altre in `src/backend/app/services.py`.
 - **Spegnimento programmato**, per esempio dei download in certe ore o di Immich ML fuori dagli orari di caricamento.
 - **Limiti calibrati** sull'uso reale di ogni servizio dopo qualche giorno di funzionamento.
