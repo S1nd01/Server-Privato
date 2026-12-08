@@ -426,9 +426,9 @@ export function ResourcesPage({ stats, services }) {
 }
 
 const SERVICE_GROUPS = [
-  ["Multimedia", ["jellyfin", "seerr", "maintainerr", "download", "plex", "romm"]],
+  ["Multimedia", ["jellyfin", "seerr", "maintainerr", "download"]],
   ["Foto", ["immich", "immich-ml"]],
-  ["File e sincronizzazione", ["scambio", "syncthing", "convertx"]],
+  ["File e sincronizzazione", ["scambio", "syncthing"]],
   ["Rete e sicurezza", ["pihole", "tailscale", "vaultwarden"]],
   ["Monitoraggio e amministrazione", ["uptime-kuma", "beszel", "portainer", "ntfy", "telegram"]],
   ["Manutenzione e utility", ["manutenzione", "compressione"]],
