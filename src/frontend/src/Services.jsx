@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api, formatBytes, formatDuration } from "./api.js";
+import Downloads from "./Downloads.jsx";
 import {
   Card,
   Empty,
@@ -294,6 +295,7 @@ export function ServiceDetail({ service, stats, history, onAction, busy }) {
           </dl>
         )}
       </Card>
+      {service.id === "download" && <Downloads />}
       <Card title="Monitoraggio CPU e log">
         <CpuTrend value={stats?.cpu_host_percent} history={history} />
         <LastError result={errors[service.id]} />
@@ -443,6 +445,7 @@ export function ServicesPage({ services, stats, cpuHistory, onAction, busyServic
   ];
   return (
     <div className="page-stack">
+      <Downloads compact />
       {!services.length && <Empty>In attesa dell’elenco dei servizi…</Empty>}
       {groups.map(({ title, rows }) => rows.length > 0 && (
         <section className="service-section" aria-label={title} key={title}>
