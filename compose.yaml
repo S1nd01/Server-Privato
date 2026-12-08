@@ -183,7 +183,55 @@ services:
       - convert
       - romm
       - tailscale_dns
+      - jd
     restart: unless-stopped
+
+  # ---------- JDownloader 2 (profilo opzionale) ----------
+  jdownloader:
+    image: ${JDOWNLOADER_IMAGE:-ghcr.io/jlesage/jdownloader-2:v26.09.1@sha256:bd6cd2fdc72818f30207e677b33cd7f1b425048c4e7132624e541e99f992be4c}
+    container_name: jdownloader
+    profiles: [jdownloader]
+    logging: *logging
+    mem_limit: 1024m
+    cpus: "1.0"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [NET_RAW]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+      - /run:rw,nosuid,nodev,size=32m
+    environment:
+      TZ: ${TZ}
+      USER_ID: ${PUID:-1000}
+      GROUP_ID: ${PGID:-1000}
+      UMASK: "0077"
+      JDOWNLOADER_MAX_MEM: "384M"
+      APP_NICENESS: "10"
+      DISPLAY_WIDTH: "1280"
+      DISPLAY_HEIGHT: "720"
+      WEB_AUTHENTICATION: "1"
+      WEB_AUTHENTICATION_TOKEN_VALIDITY_TIME: "4"
+      SECURE_CONNECTION: "1"
+      VNC_LOCALHOST_ONLY: "1"
+      WEB_TERMINAL: "0"
+      WEB_FILE_MANAGER: "0"
+      WEB_HOST_CLIPBOARD_SYNC: "0"
+      WEB_AUDIO: "0"
+      WEB_NOTIFICATION: "0"
+    volumes:
+      - type: bind
+        source: ${DATA_DIR}/jdownloader/config
+        target: /config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATA_DIR}/media/downloads/jdownloader
+        target: /output
+        bind:
+          create_host_path: false
+    networks: [jd]
+    restart: "no"
+    stop_grace_period: 30s
 
   # ---------- Immich ----------
   immich-server:
@@ -838,7 +886,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-proxy,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-proxy,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db,jdownloader"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1305,6 +1353,9 @@ networks:
     ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }
+
+  jd:              # JDownloader: solo Tailscale, uscita Internet per download
+    ipam: { config: [{ subnet: 10.89.28.0/29 }] }
 
 volumes:
   beszel_docker_api:

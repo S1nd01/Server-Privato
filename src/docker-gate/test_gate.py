@@ -91,6 +91,18 @@ def test_letture_e_azioni_sui_container_del_pannello():
     ok(g, "GET", "/containers/vaultwarden/stats?stream=false&one-shot=true")
 
 
+def test_jdownloader_solo_se_in_allowlist():
+    g = make_gate()
+    no(g, "GET", "/v1.52/containers/jdownloader/json")
+    no(g, "POST", "/v1.52/containers/jdownloader/start")
+    g = Gate(Config({**ENV, "GATE_CONTAINERS": ENV["GATE_CONTAINERS"] + ",jdownloader"}))
+    ok(g, "GET", "/v1.52/containers/jdownloader/json")
+    for action in ("start", "stop", "restart"):
+        ok(g, "POST", f"/v1.52/containers/jdownloader/{action}")
+    no(g, "POST", "/v1.52/containers/jdownloader/exec", {"Cmd": ["sh"]})
+    no(g, "POST", "/v1.52/containers/hs_backend/start")
+
+
 @pytest.mark.parametrize("name", ["tailscale", "pihole", "unbound"])
 def test_servizi_critici_non_arrestabili(name):
     g = make_gate({CID: {"Name": "/" + name, "Config": {"Labels": {}, "Image": "x"}}})

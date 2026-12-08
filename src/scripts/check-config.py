@@ -225,7 +225,7 @@ for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
+                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
                      ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
@@ -423,6 +423,25 @@ def hardened(name, ro=True):
     check("/var/run/docker.sock" not in str(s.get("volumes")), f"{name}: non deve montare il socket Docker")
     return s
 
+
+jd = svc.get("jdownloader", {})
+check(nets_of("jdownloader") == {"jd"} and not jd.get("ports"), "JDownloader: rete dedicata e nessuna porta host")
+check(jd.get("profiles") == ["jdownloader"] and jd.get("restart") == "no", "JDownloader: profilo opzionale, nessun riavvio automatico")
+check(jd.get("read_only") is True and "no-new-privileges:true" in (jd.get("security_opt") or [])
+      and not jd.get("privileged") and not jd.get("cap_add") and jd.get("mem_limit") and jd.get("cpus"),
+      "JDownloader: isolamento e limiti di risorse")
+jenv = jd.get("environment") or {}
+check(all(str(jenv.get(k)) == v for k, v in {"WEB_AUTHENTICATION": "1", "SECURE_CONNECTION": "1",
+      "VNC_LOCALHOST_ONLY": "1", "WEB_TERMINAL": "0", "WEB_FILE_MANAGER": "0"}.items()), "JDownloader: GUI TLS autenticata")
+jmounts = {v.get("target"): v for v in jd.get("volumes") or []}
+check(set(jmounts) == {"/config", "/output"} and
+      jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
+      jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
+      all(v.get("type") == "bind" and not v.get("read_only") and
+          (v.get("bind") or {}).get("create_host_path") is False for v in jmounts.values()),
+      "JDownloader: solo due mount dedicati e directory preesistenti")
+check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy")
+      == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
 
 cp = hardened("copyparty")
 if cp:
