@@ -9,13 +9,15 @@ scarica contenuti non fidati) poteva raggiungere Vaultwarden, i database e il pa
 | `photos` | Immich server, riconoscimento, Tailscale, Uptime Kuma | il riconoscimento scarica i modelli | sì |
 | `immich_db` | Immich server, Postgres, Redis | il database non parla con nessun altro | **no** (interna) |
 | `media` | Jellyfin, Seerr, Maintainerr, Radarr, Sonarr, Tailscale, Uptime Kuma | si chiamano tra loro (richieste, libreria, pulizia) | sì |
-| `arr` | qBittorrent, Prowlarr, FlareSolverr, Bazarr, Recyclarr, Radarr, Sonarr, Tailscale, Uptime Kuma | i download e chi li coordina | sì |
+| `arr` | download-monitor, qBittorrent, Prowlarr, FlareSolverr, Bazarr, Recyclarr, Radarr, Sonarr, Tailscale, Uptime Kuma | i download e chi li coordina | sì |
 | `vault` | Vaultwarden, Tailscale, Uptime Kuma | solo chi lo pubblica e lo controlla | sì |
 | `tools` | Pi-hole, Portainer, Unmanic, Beszel, Tailscale, Uptime Kuma | interfacce di amministrazione raggiunte da Tailscale | sì |
 | `notify` | ntfy, Radarr, Sonarr, Diun, Tailscale, Uptime Kuma, ntfy-telegram | chi scrive le notifiche (e il ponte Telegram, che le legge) | sì |
 | `dockerproxy_ro` | Diun, `docker-proxy-ro` | Diun legge container e immagini | **no** (interna) |
 | `dockerproxy_rw` | Autoheal, `docker-proxy-rw` | Autoheal riavvia i container | **no** (interna) |
 | `homeserver_dns` | Pi-hole, Unbound | DNS ricorsivo (invariata) | sì |
+
+Il monitor dei download sta su `arr` e `notify`, senza accesso diretto dal backend: pubblica su ntfy e scrive uno snapshot locale in sola lettura per il pannello.
 
 Radarr e Sonarr sono su tre reti perché fanno da ponte: parlano con i download (`arr`), con Jellyfin e Seerr (`media`) e con ntfy (`notify`).
 Tailscale e Uptime Kuma entrano in tutte le reti dei servizi che pubblicano o controllano: sono i due punti da proteggere di più.
