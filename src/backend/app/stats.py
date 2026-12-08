@@ -254,6 +254,8 @@ EXPECTED_DIRS = [
     "sonarr/config",
     "prowlarr/config",
     "qbittorrent/config",
+    "download-monitor/config",
+    "download-monitor/state",
     "bazarr/config",
     "unmanic/config",
     "unmanic/cache",
