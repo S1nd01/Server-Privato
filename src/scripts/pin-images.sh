@@ -29,6 +29,7 @@ MAP=(
   SEERR_IMAGE:seerr
   MAINTAINERR_IMAGE:maintainerr
   QBITTORRENT_IMAGE:qbittorrent
+  DOWNLOAD_MONITOR_IMAGE:download-monitor
   PROWLARR_IMAGE:prowlarr
   RADARR_IMAGE:radarr
   SONARR_IMAGE:sonarr
