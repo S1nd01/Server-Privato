@@ -65,8 +65,6 @@ SOURCES = [
     "panel",            # stato del pannello (servizi spenti, ultima copia; in futuro gli utenti)
     "tailscale",        # identita' del server nella rete Tailscale: ripristinarla tiene lo stesso indirizzo .ts.net
     "syncthing",        # identita' e cartelle configurate di Syncthing (i file sincronizzati stanno anche sugli altri dispositivi)
-    "romm/assets",      # salvataggi e stati di gioco di RomM (il database e le copertine si rigenerano con una scansione; le ROM NON si salvano qui)
-    "romm/config",      # config.yml di RomM
     "copyparty/cfg",    # account e permessi dello scambio file (la cartella «scambio» NON si salva: e' di passaggio)
 ]
 EXCLUDES = [
