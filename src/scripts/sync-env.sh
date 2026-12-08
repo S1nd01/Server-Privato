@@ -134,7 +134,7 @@ if grep -q '^RESTIC_SCHEDULE=' .env; then
 fi
 
 # ---------------------------------------------------------------- cartelle
-SUBDIRS=(jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync rclone gluetun)   # tienile uguali a src/backend/app/stats.py
+SUBDIRS=(jellyfin/config jellyfin/cache media media/Film "media/Serie TV" media/Discoveries media/downloads seerr/config radarr/config sonarr/config prowlarr/config qbittorrent/config download-monitor/config download-monitor/state bazarr/config unmanic/config unmanic/cache recyclarr/config maintainerr beszel/data beszel/socket beszel/agent diun kuma ntfy telegram telegram/state photos panel pihole tailscale restore immich/upload immich/postgres immich/model-cache vaultwarden portainer backups/restic backups/vaultwarden scambio copyparty/cfg copyparty/hist syncthing sync rclone gluetun)   # tienile uguali a src/backend/app/stats.py
 
 make_dirs() {
   local d
