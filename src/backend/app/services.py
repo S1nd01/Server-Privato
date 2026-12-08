@@ -42,25 +42,6 @@ SERVICES = {
         "scheme": "http",
         "url_port": 8096,
     },
-    # Plex (docs/plex.md): opzionale, sulla stessa libreria di Jellyfin; di solito spento
-    "plex": {
-        "name": "Plex",
-        "description": "Film e serie in streaming (alternativa o complemento a Jellyfin, stessa cartella media). Richiede un account plex.tv",
-        "containers": ["plex"],
-        "scheme": "http",
-        "url_port": 32400,
-        "compose_profile": "plex",   # su richiesta: docker compose --profile plex up -d plex
-    },
-    # RomM (docs/romm.md): libreria di ROM con il suo database MariaDB; di solito spento. Il database PRIMA di RomM.
-    "romm": {
-        "name": "RomM (ROM)",
-        "description": "Libreria delle ROM dei tuoi giochi, con copertine e gioco dal browser. Include il suo database",
-        "containers": ["romm-db", "romm"],
-        "scheme": "https",
-        "url_port": 8085,
-        "ts_only": True,
-        "compose_profile": "romm",   # su richiesta: docker compose --profile romm up -d romm
-    },
     "seerr": {
         "name": "Seerr",
         "description": "Richieste di film e serie (con JellyBridge in Jellyfin)",
@@ -174,17 +155,6 @@ SERVICES = {
         "scheme": "http",
         "url_port": 8888,
         "group": "utility",
-    },
-    # Convertitore di file (docs/convertx.md): su rete interna, senza porte sul computer; di solito spento
-    "convertx": {
-        "name": "Convertitore di file",
-        "description": "ConvertX converte immagini, documenti, audio e video dal browser. Elabora file non fidati: accendilo solo quando serve",
-        "containers": ["convertx"],
-        "scheme": "https",
-        "url_port": 3000,
-        "ts_only": True,
-        "group": "utility",
-        "compose_profile": "convertx",   # su richiesta: docker compose --profile convertx up -d convertx
     },
     "tailscale": {
         "name": "Tailscale",
