@@ -42,25 +42,6 @@ SERVICES = {
         "scheme": "http",
         "url_port": 8096,
     },
-    # Plex (docs/plex.md): opzionale, sulla stessa libreria di Jellyfin; di solito spento
-    "plex": {
-        "name": "Plex",
-        "description": "Film e serie in streaming (alternativa o complemento a Jellyfin, stessa cartella media). Richiede un account plex.tv",
-        "containers": ["plex"],
-        "scheme": "http",
-        "url_port": 32400,
-        "compose_profile": "plex",   # su richiesta: docker compose --profile plex up -d plex
-    },
-    # RomM (docs/romm.md): libreria di ROM con il suo database MariaDB; di solito spento. Il database PRIMA di RomM.
-    "romm": {
-        "name": "RomM (ROM)",
-        "description": "Libreria delle ROM dei tuoi giochi, con copertine e gioco dal browser. Include il suo database",
-        "containers": ["romm-db", "romm"],
-        "scheme": "https",
-        "url_port": 8085,
-        "ts_only": True,
-        "compose_profile": "romm",   # su richiesta: docker compose --profile romm up -d romm
-    },
     "seerr": {
         "name": "Seerr",
         "description": "Richieste di film e serie (con JellyBridge in Jellyfin)",
@@ -78,10 +59,10 @@ SERVICES = {
     },
     "download": {
         "name": "Download automatici",
-        "description": "Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, FlareSolverr e Recyclarr: scaricano ciò che chiedi in Seerr. Con la VPN attiva, anche gluetun",
+        "description": "Radarr, Sonarr, Prowlarr, qBittorrent, Bazarr, FlareSolverr e Recyclarr: scaricano ciò che chiedi in Seerr. Monitoraggio dei download e notifiche tramite ntfy; con la VPN attiva, anche gluetun",
         # gluetun (VPN di qBittorrent, compose.vpn.yml, docs/vpn.md) PRIMA di qBittorrent: ne condivide la rete, quindi deve partire per primo.
         # Se la VPN non e' attiva il container non esiste e il pannello lo ignora (optional).
-        "containers": ["gluetun", "qbittorrent", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
+        "containers": ["gluetun", "qbittorrent", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr", "download-monitor"],
         "optional": ["gluetun"],
         "scheme": "http",
         "url_port": None,  # piu' interfacce, nessun link unico: porte in docs/seerr.md e docs/bazarr.md
@@ -184,17 +165,6 @@ SERVICES = {
         "scheme": "http",
         "url_port": 8888,
         "group": "utility",
-    },
-    # Convertitore di file (docs/convertx.md): su rete interna, senza porte sul computer; di solito spento
-    "convertx": {
-        "name": "Convertitore di file",
-        "description": "ConvertX converte immagini, documenti, audio e video dal browser. Elabora file non fidati: accendilo solo quando serve",
-        "containers": ["convertx"],
-        "scheme": "https",
-        "url_port": 3000,
-        "ts_only": True,
-        "group": "utility",
-        "compose_profile": "convertx",   # su richiesta: docker compose --profile convertx up -d convertx
     },
     "tailscale": {
         "name": "Tailscale",
