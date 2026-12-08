@@ -203,6 +203,7 @@ needs = [
     ("sonarr", "qbittorrent"), ("sonarr", "prowlarr"), ("sonarr", "jellyfin"), ("sonarr", "ntfy"),
     ("prowlarr", "radarr"), ("prowlarr", "sonarr"), ("prowlarr", "flaresolverr"),
     ("bazarr", "radarr"), ("bazarr", "sonarr"), ("recyclarr", "radarr"), ("recyclarr", "sonarr"),
+    ("download-monitor", "qbittorrent"), ("download-monitor", "ntfy"),
     ("pihole", "unbound"), ("diun", "ntfy"), ("ntfy-telegram", "ntfy"), ("diun", "docker-proxy-ro"), ("autoheal", "docker-proxy-rw"), ("backend", "docker-gate"),
 ]
 for a, b in needs:
@@ -393,6 +394,13 @@ if sy:
     check(nets_of("syncthing") == {"sync"}, f"syncthing deve stare solo nella rete sync, sta in {sorted(nets_of('syncthing'))}")
     check(sy.get("user"), "syncthing: deve girare con un utente non root (user:)")
     check(str((sy.get("environment") or {}).get("STGUIADDRESS")) == "0.0.0.0:8384", "syncthing: STGUIADDRESS deve essere 0.0.0.0:8384 (l'interfaccia deve raggiungere Tailscale)")
+dm = hardened("download-monitor")
+if dm:
+    check(nets_of("download-monitor") == {"arr", "notify"}, "download-monitor: solo reti arr e notify")
+    check(not dm.get("ports"), "download-monitor: nessuna porta pubblicata")
+    check(dm.get("user"), "download-monitor: deve girare come utente non root")
+    mv = {v.get("target"): v for v in dm.get("volumes") or []}
+    check(set(mv) == {"/app", "/config", "/state"} and mv.get("/app", {}).get("read_only") and mv.get("/config", {}).get("read_only"), "download-monitor: codice e credenziali in sola lettura, solo stato scrivibile")
 for retired in ("plex", "romm", "romm-db", "convertx"):
     check(key(retired) is None, f"{retired}: servizio rimosso, non deve comparire nel compose")
 rc = svc.get(key("rclone") or "")
