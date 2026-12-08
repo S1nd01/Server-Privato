@@ -29,6 +29,7 @@ MAP=(
   SEERR_IMAGE:seerr
   MAINTAINERR_IMAGE:maintainerr
   QBITTORRENT_IMAGE:qbittorrent
+  DOWNLOAD_MONITOR_IMAGE:download-monitor
   PROWLARR_IMAGE:prowlarr
   RADARR_IMAGE:radarr
   SONARR_IMAGE:sonarr
@@ -39,11 +40,7 @@ MAP=(
   DOCKER_PROXY_IMAGE:docker-proxy-ro
   COPYPARTY_IMAGE:copyparty
   SYNCTHING_IMAGE:syncthing
-  CONVERTX_IMAGE:convertx
   GLUETUN_IMAGE:gluetun
-  PLEX_IMAGE:plex
-  ROMM_IMAGE:romm
-  ROMM_DB_IMAGE:romm-db
   RESTIC_IMAGE:restic
 )
 
