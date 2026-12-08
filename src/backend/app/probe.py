@@ -5,6 +5,8 @@ import os
 import socket
 import socketserver
 import stat
+import time
+from contextlib import ExitStack
 
 from fastapi import HTTPException
 
@@ -36,11 +38,49 @@ def request(op, path=None):
         raise HTTPException(503, "Controllo metadati non disponibile: verifica data-probe") from exc
 
 
+def _downloads_status(root):
+    """Fixed snapshot path; reject symlinks, special files and oversized data."""
+    try:
+        with ExitStack() as stack:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            fd = os.open(root, flags)
+            stack.callback(os.close, fd)
+            for part in ("download-monitor", "state"):
+                fd = os.open(part, flags, dir_fd=fd)
+                stack.callback(os.close, fd)
+            raw = os.open("status.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            stack.callback(os.close, raw)
+            if not stat.S_ISREG(os.fstat(raw).st_mode):
+                raise ValueError("not a regular file")
+            with os.fdopen(raw, "rb", closefd=False) as file:
+                body = file.read(MAX_RESPONSE // 2 + 1)
+            if len(body) > MAX_RESPONSE // 2:
+                raise ValueError("snapshot too large")
+            data = json.loads(body)
+            if not isinstance(data, dict) or data.get("status") not in {"ready", "not_configured", "unavailable"}:
+                raise ValueError("invalid snapshot")
+            updated = data.get("updated_at")
+            if not isinstance(updated, (int, float)) or not 0 <= time.time() - updated < 240:
+                return {"status": "stale", "notifications": "unknown"}
+            # Expose only known snapshot fields, never caller-selected paths.
+            return {k: v for k, v in data.items() if k in {
+                "status", "notifications", "updated_at", "pending_notifications",
+                "downloads", "completed", "active_count", "download_speed", "upload_speed",
+                "total_download_speed", "total_upload_speed", "total_active", "total_completed",
+            }}
+    except FileNotFoundError:
+        return {"status": "not_configured", "notifications": "not_configured"}
+    except (OSError, ValueError):
+        return {"status": "unavailable", "notifications": "unknown"}
+
+
 def dispatch(op):
     # Operazioni fisse, nessun percorso o argomento del chiamante.
     if op == "ping":
         return True
     from . import backup, stats
+    if op == "downloads":
+        return _downloads_status(backup.LOCAL_DATA)
     cfg = backup._cfg()
     if op == "backup-problems":
         return backup._problems(cfg)
@@ -77,7 +117,7 @@ class Handler(socketserver.StreamRequestHandler):
             # Non restituire errori, percorsi arbitrari o dati di eccezioni al client.
             result = {"ok": False}
         try:
-            payload = json.dumps(result).encode() + b"\n"
+            payload = json.dumps(result, ensure_ascii=False, allow_nan=False).encode() + b"\n"
             if len(payload) <= MAX_RESPONSE:
                 self.wfile.write(payload)
         except OSError:
