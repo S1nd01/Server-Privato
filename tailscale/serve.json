@@ -1,53 +1,209 @@
 {
   "TCP": {
-    "443":  { "HTTPS": true },
-    "5800": { "HTTPS": true },
-    "2283": { "HTTPS": true },
-    "8096": { "HTTPS": true },
-    "8443": { "HTTPS": true },
-    "8053": { "HTTPS": true },
-    "5055": { "HTTPS": true },
-    "7878": { "HTTPS": true },
-    "8989": { "HTTPS": true },
-    "9696": { "HTTPS": true },
-    "8080": { "HTTPS": true },
-    "9443": { "HTTPS": true },
-    "6767": { "HTTPS": true },
-    "3001": { "HTTPS": true },
-    "2586": { "HTTPS": true },
-    "8888": { "HTTPS": true },
-    "8090": { "HTTPS": true },
-    "6246": { "HTTPS": true },
-    "3923": { "HTTPS": true },
-    "8384": { "HTTPS": true },
-    "3000": { "HTTPS": true },
-    "32400": { "HTTPS": true },
-    "8085": { "HTTPS": true },
-    "22000": { "TCPForward": "syncthing:22000" }
+    "443": {
+      "HTTPS": true
+    },
+    "2283": {
+      "HTTPS": true
+    },
+    "2586": {
+      "HTTPS": true
+    },
+    "3001": {
+      "HTTPS": true
+    },
+    "3923": {
+      "HTTPS": true
+    },
+    "5055": {
+      "HTTPS": true
+    },
+    "5800": {
+      "HTTPS": true
+    },
+    "6246": {
+      "HTTPS": true
+    },
+    "6767": {
+      "HTTPS": true
+    },
+    "7878": {
+      "HTTPS": true
+    },
+    "8053": {
+      "HTTPS": true
+    },
+    "8080": {
+      "HTTPS": true
+    },
+    "8090": {
+      "HTTPS": true
+    },
+    "8096": {
+      "HTTPS": true
+    },
+    "8384": {
+      "HTTPS": true
+    },
+    "8443": {
+      "HTTPS": true
+    },
+    "8888": {
+      "HTTPS": true
+    },
+    "8989": {
+      "HTTPS": true
+    },
+    "9443": {
+      "HTTPS": true
+    },
+    "9696": {
+      "HTTPS": true
+    },
+    "22000": {
+      "TCPForward": "syncthing:22000"
+    }
   },
   "Web": {
-    "${TS_CERT_DOMAIN}:443":  { "Handlers": { "/": { "Proxy": "http://hs_frontend:80" } } },
-    "${TS_CERT_DOMAIN}:5800": { "Handlers": { "/": { "Proxy": "https+insecure://jdownloader:5800" } } },
-    "${TS_CERT_DOMAIN}:2283": { "Handlers": { "/": { "Proxy": "http://immich_server:2283" } } },
-    "${TS_CERT_DOMAIN}:8096": { "Handlers": { "/": { "Proxy": "http://jellyfin:8096" } } },
-    "${TS_CERT_DOMAIN}:8443": { "Handlers": { "/": { "Proxy": "http://vaultwarden:80" } } },
-    "${TS_CERT_DOMAIN}:8053": { "Handlers": { "/": { "Proxy": "http://pihole:80" } } },
-    "${TS_CERT_DOMAIN}:5055": { "Handlers": { "/": { "Proxy": "http://seerr:5055" } } },
-    "${TS_CERT_DOMAIN}:7878": { "Handlers": { "/": { "Proxy": "http://radarr:7878" } } },
-    "${TS_CERT_DOMAIN}:8989": { "Handlers": { "/": { "Proxy": "http://sonarr:8989" } } },
-    "${TS_CERT_DOMAIN}:9696": { "Handlers": { "/": { "Proxy": "http://prowlarr:9696" } } },
-    "${TS_CERT_DOMAIN}:8080": { "Handlers": { "/": { "Proxy": "http://qbittorrent:8080" } } },
-    "${TS_CERT_DOMAIN}:9443": { "Handlers": { "/": { "Proxy": "https+insecure://portainer:9443" } } },
-    "${TS_CERT_DOMAIN}:6767": { "Handlers": { "/": { "Proxy": "http://bazarr:6767" } } },
-    "${TS_CERT_DOMAIN}:3001": { "Handlers": { "/": { "Proxy": "http://uptime-kuma:3001" } } },
-    "${TS_CERT_DOMAIN}:2586": { "Handlers": { "/": { "Proxy": "http://ntfy:80" } } },
-    "${TS_CERT_DOMAIN}:8888": { "Handlers": { "/": { "Proxy": "http://unmanic:8888" } } },
-    "${TS_CERT_DOMAIN}:8090": { "Handlers": { "/": { "Proxy": "http://beszel:8090" } } },
-    "${TS_CERT_DOMAIN}:6246": { "Handlers": { "/": { "Proxy": "http://maintainerr:6246" } } },
-    "${TS_CERT_DOMAIN}:3923": { "Handlers": { "/": { "Proxy": "http://copyparty:3923" } } },
-    "${TS_CERT_DOMAIN}:8384": { "Handlers": { "/": { "Proxy": "http://syncthing:8384" } } },
-    "${TS_CERT_DOMAIN}:3000": { "Handlers": { "/": { "Proxy": "http://convertx:3000" } } },
-    "${TS_CERT_DOMAIN}:32400": { "Handlers": { "/": { "Proxy": "http://plex:32400" } } },
-    "${TS_CERT_DOMAIN}:8085": { "Handlers": { "/": { "Proxy": "http://romm:8080" } } }
+    "${TS_CERT_DOMAIN}:443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://hs_frontend:80"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:5800": {
+      "Handlers": {
+        "/": {
+          "Proxy": "https+insecure://jdownloader:5800"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:2283": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://immich_server:2283"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8096": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://jellyfin:8096"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://vaultwarden:80"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8053": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://pihole:80"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:5055": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://seerr:5055"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:7878": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://radarr:7878"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8989": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://sonarr:8989"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:9696": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://prowlarr:9696"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8080": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://qbittorrent:8080"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:9443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "https+insecure://portainer:9443"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:6767": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://bazarr:6767"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:3001": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://uptime-kuma:3001"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:2586": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://ntfy:80"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8888": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://unmanic:8888"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8090": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://beszel:8090"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:6246": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://maintainerr:6246"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:3923": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://copyparty:3923"
+        }
+      }
+    },
+    "${TS_CERT_DOMAIN}:8384": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://syncthing:8384"
+        }
+      }
+    }
   }
 }
