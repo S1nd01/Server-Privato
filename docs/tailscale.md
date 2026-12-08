@@ -59,7 +59,7 @@ in ciascuno (Impostazioni, Generale, Sicurezza).
 ## Da sapere
 
 - Il pannello è raggiungibile da qualunque tuo dispositivo nella rete Tailscale: resta protetto dal token.
-- Se `docker compose exec tailscale tailscale serve status` non elenca le 14 porte, il file `serve.json` non è stato letto: controlla `docker compose logs tailscale`.
+- Con `docker compose exec tailscale tailscale serve status` verifica le porte definite in `tailscale/serve.json` (non un numero fisso); se mancano, controlla `docker compose logs tailscale`. La directory `tailscale/` è montata interamente per rilevare gli aggiornamenti atomici del JSON.
 - Il nome `.ts.net` compare nei registri pubblici dei certificati (si vede che esiste, non cosa contiene).
 - Il container usa la modalità "userspace": non serve `NET_ADMIN`, ma il server stesso non vede gli altri dispositivi (basta per questo uso).
-- Per usare il server come uscita (exit node) o raggiungere la LAN di casa servono impostazioni in più: non sono attivate.
+- Per usare il server come uscita (exit node) o raggiungere la LAN di casa servono impostazioni in più: non sono attivate. Per il solo DNS remoto usa la route opzionale di Pi-hole e la procedura di rimozione del client host in [setup Pi-hole](setup-pihole.md).

@@ -261,6 +261,8 @@ EXPECTED_DIRS = [
     "sonarr/config",
     "prowlarr/config",
     "qbittorrent/config",
+    "jdownloader/config",
+    "media/downloads/jdownloader",
     "bazarr/config",
     "unmanic/config",
     "unmanic/cache",

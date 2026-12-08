@@ -7,7 +7,7 @@ Obiettivo realistico: un server in casa, raggiungibile da fuori **solo** via Tai
 
 Il pannello autentica gli utenti con username e password. L’admin gestisce il server. Gli utenti standard possono soltanto elencare e aprire i servizi loro assegnati. Il backend applica queste autorizzazioni a ogni chiamata protetta. La [guida agli account](account.md) copre installazione, recupero e migrazione.
 
-Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 12 ore e usano un cookie `Secure`, `HttpOnly` e `SameSite=Strict`. Nel database rimane l’hash della chiave casuale di sessione. Le richieste di scrittura del browser richiedono anche l’header `X-HomeServer-Request` e il limite ai tentativi di password è di 10 per minuto per client. Il riavvio dell’host richiede una conferma con la password admin.
+Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 12 ore e usano un cookie `Secure`, `HttpOnly` e `SameSite=Strict`. Nel database rimane l’hash della chiave casuale di sessione. Le richieste di scrittura del browser richiedono anche l’header `X-HomeServer-Request` e il limite ai tentativi di password è di 10 per minuto per account e 100 per minuto per sorgente. Il riavvio dell’host richiede una conferma con la password admin.
 
 ## Rete
 
@@ -18,12 +18,12 @@ Le password sono salvate con Argon2id e salt univoci. Le sessioni scadono dopo 1
   `LAN_BIND_ADDR`: mettilo all'IP del server (meglio di `0.0.0.0`) solo se serve (es. TV, un familiare) e limita le porte con il firewall.
   Prima c'era un unico `BIND_ADDR` per tutti: con `0.0.0.0` apriva in LAN anche Unmanic e Maintainerr (senza password), qBittorrent e gli arr.
 - Il DNS di Pi-hole ascolta su `127.0.0.1` finché non decidi diversamente (`PIHOLE_DNS_BIND`).
-- Radarr, Sonarr, Prowlarr e qBittorrent non sono pubblicati in Tailscale (solo Seerr lo è): sono pannelli di amministrazione.
+- Radarr, Sonarr, Prowlarr e qBittorrent sono pubblicati da `tailscale/serve.json` sulle porte 7878, 8989, 9696 e 8080: sono pannelli di amministrazione. Limita queste porte agli amministratori mediante le regole del tailnet (vedi [esempio Grants](tailscale-access.md)); il login del pannello non protegge gli URL diretti.
   Imposta in ciascuno un utente e una password al primo accesso (docs/seerr.md). Il Seerr raggiungibile da Tailscale usa gli utenti di Jellyfin.
 - Unmanic e Maintainerr non chiedono password di serie: stanno su `127.0.0.1` e si raggiungono solo da Tailscale. Beszel e il suo agente non pubblicano nulla in più
   (socket condiviso); l'agente monta il socket Docker (vedi *Socket Docker* sotto: il `:ro` non lo rende innocuo).
-- Unbound sta su una rete Docker privata (`10.89.53.0/28`) condivisa solo con Pi-hole e non pubblica porte.
-- Il container Tailscale non si ferma né si riavvia dal pannello: se ti colleghi tramite lui, perderesti l'accesso.
+- Unbound sta su una rete Docker privata (`10.89.53.0/28`) condivisa solo con Pi-hole e non pubblica porte. La nuova rete interna `tailscale_dns` collega solo Tailscale e Pi-hole, per una route opzionale `10.89.29.2/32`. I client devono avere accesso soltanto alla porta 53 TCP/UDP di quell'IP (nessun grant ampio che abiliti l'admin HTTP); vedi [setup Pi-hole](setup-pihole.md). Non attivare l'override prima del collaudo remoto.
+- Tailscale, Pi-hole e Unbound non si fermano né si riavviano dal pannello: sono servizi critici. La manutenzione resta disponibile dal terminale locale.
 - Sulla WSL con rete "mirrored": non usare `-DefaultInboundAction Allow`; con `LAN_BIND_ADDR=127.0.0.1` non serve aprire nulla.
 - Gli indirizzi `.ts.net` finiscono nei registri pubblici dei certificati (Certificate Transparency): il nome è visibile,
   i contenuti no. Non metterci nomi che non vuoi rendere pubblici.
@@ -153,3 +153,7 @@ Per la procedura di verifica operativa e gli audit CVE vedere [audit-operativo.m
 ## Separazione del backend dai dati
 
 `hs_data_probe` è un processo senza rete e senza socket Docker. Monta i dati e l'archivio in sola lettura e risponde su un socket Unix con un insieme fisso di metadati: esistenza delle origini, stato del disco, presenza del dump Immich, data degli snapshot, spazio e permessi base. Non accetta percorsi arbitrari, non restituisce contenuti. Il backend monta soltanto il socket e il proprio volume panel, con filesystem read-only. Se il probe non risponde, le operazioni di backup falliscono senza partire; le statistiche disco possono essere temporaneamente assenti. La passphrase è montata soltanto nei job Restic, non nel pannello. Verificare su Linux reale la propagazione dei mount del disco esterno.
+
+## Disponibilità DNS e isolamento dei pannelli
+
+Pi-hole e Unbound, come Tailscale, non possono essere arrestati o riavviati dal pannello/Docker Gate; la manutenzione resta possibile dal terminale. Lo stato salvato non deve spegnerli al boot. Il controllo DNS richiede un resolver alternativo indipendente dall'host: vedi [setup Pi-hole](setup-pihole.md). Il limite login è per account normalizzato (10 tentativi/minuto) più un limite aggregato per sorgente (100/minuto); non ci si fida di intestazioni identitarie non verificate. Portainer resta amministrazione Docker completa: limitarlo agli amministratori con le Grants della tailnet, non pubblicarlo su Internet e non usare un account condiviso.

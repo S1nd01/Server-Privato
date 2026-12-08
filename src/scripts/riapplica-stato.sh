@@ -32,7 +32,8 @@ stopped=0
 while IFS= read -r name || [ -n "$name" ]; do
   # stessa regola del backend (desired.py): niente opzioni, spazi o percorsi
   [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$ ]] || continue
-  [[ "$name" != hs_frontend && "$name" != hs_backend && "$name" != tailscale ]] || continue
+  # Lo stato salvato da versioni precedenti non deve spegnere proxy o DNS di rete.
+  [[ "$name" != hs_frontend && "$name" != hs_backend && "$name" != tailscale && "$name" != pihole && "$name" != unbound ]] || continue
   owner="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$name" 2>/dev/null || true)"
   [ "$owner" = "$project" ] || continue
   [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || true)" = "true" ] || continue

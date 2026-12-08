@@ -160,6 +160,20 @@ for sid, meta in SERVICES.items():
 
 # ---------------------------------------------------------------- 3. Tailscale serve
 begin("tailscale")
+check((svc["tailscale"].get("environment") or {}).get("TS_ACCEPT_DNS") == "false",
+      "tailscale non deve dipendere dal DNS del tailnet")
+check(any(v.get("target") == "/config" and v.get("read_only") is True
+          for v in svc["tailscale"].get("volumes", [])),
+      "Serve deve montare la directory /config in sola lettura, non il singolo file")
+dns_members = {n for n in svc if "tailscale_dns" in nets_of(n)}
+check(dns_members == {"pihole", "tailscale"}, "tailscale_dns deve contenere solo Pi-hole e Tailscale")
+check(nets.get("tailscale_dns", {}).get("internal") is True, "tailscale_dns deve essere interna")
+check((svc["pihole"].get("networks") or {}).get("tailscale_dns", {}).get("ipv4_address") == "10.89.29.2",
+      "IP stabile di Pi-hole per la route remota assente")
+check("dns" not in nets_of("tailscale"), "Unbound deve restare isolato da Tailscale")
+nginx_text = (ROOT / "nginx/default.conf").read_text()
+check("resolver 127.0.0.11" in nginx_text and "proxy_pass http://$backend_upstream;" in nginx_text,
+      "nginx deve risolvere il backend dopo i cambi di IP Docker")
 serve = json.loads((ROOT / "tailscale/serve.json").read_text().replace("${TS_CERT_DOMAIN}", "x.ts.net"))
 port_up: dict[int, str] = {}
 for host, h in serve["Web"].items():
@@ -211,7 +225,7 @@ for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
+                     ("copyparty", {"tailscale"}), ("jdownloader", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
                      ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
@@ -237,6 +251,17 @@ begin("esposizione")
 for port in svc["pihole"].get("ports") or []:
     if str(port.get("target")) == "80":
         check(port.get("host_ip") == "127.0.0.1", "Pi-hole web deve essere solo localhost")
+    if str(port.get("target")) == "53":
+        try:
+            ip = ipaddress.IPv4Address(port.get("host_ip") or "0.0.0.0")
+            safe = ip.is_loopback or any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+        except ipaddress.AddressValueError:
+            safe = False
+        check(safe, "Pi-hole DNS deve usare un IP IPv4 LAN privato specifico o loopback, mai 0.0.0.0/pubblico")
+dns_ports = [p for p in (svc["pihole"].get("ports") or []) if str(p.get("target")) == "53"]
+check({(str(p.get("published")), p.get("protocol", "tcp")) for p in dns_ports} == {("53", "tcp"), ("53", "udp")},
+      "Pi-hole deve pubblicare DNS LAN su 53 TCP e UDP")
+check(SERVICES["pihole"].get("allow_stop") is False, "Pi-hole/Unbound non devono essere arrestabili dal pannello")
 check(svc["restic"].get("network_mode") == "none", "Restic locale deve essere senza rete")
 check(set(literal("src/docker-gate/gate.py", "BACKUP_SOURCES")) == set(SOURCES), "Sorgenti Restic divergenti fra gate e backend")
 check(list(literal("src/docker-gate/gate.py", "BACKUP_EXCLUDES")) == list(EXCLUDES), "Esclusioni Restic divergenti fra gate e backend")
@@ -398,6 +423,24 @@ def hardened(name, ro=True):
     check("/var/run/docker.sock" not in str(s.get("volumes")), f"{name}: non deve montare il socket Docker")
     return s
 
+
+jd = svc.get("jdownloader", {})
+check(nets_of("jdownloader") == {"jd"} and not jd.get("ports"), "JDownloader: rete dedicata e nessuna porta host")
+check(jd.get("profiles") == ["jdownloader"] and jd.get("restart") == "no", "JDownloader: profilo opzionale, nessun riavvio automatico")
+check(jd.get("read_only") is True and "no-new-privileges:true" in (jd.get("security_opt") or [])
+      and not jd.get("privileged") and not jd.get("cap_add") and jd.get("mem_limit") and jd.get("cpus"),
+      "JDownloader: isolamento e limiti di risorse")
+jenv = jd.get("environment") or {}
+check(all(str(jenv.get(k)) == v for k, v in {"WEB_AUTHENTICATION": "1", "SECURE_CONNECTION": "1",
+      "VNC_LOCALHOST_ONLY": "1", "WEB_TERMINAL": "0", "WEB_FILE_MANAGER": "0"}.items()), "JDownloader: GUI TLS autenticata")
+jmounts = {v.get("target"): v for v in jd.get("volumes") or []}
+check(set(jmounts) == {"/config", "/output"} and
+      jmounts.get("/config", {}).get("source") == MARK + "/jdownloader/config" and
+      jmounts.get("/output", {}).get("source") == MARK + "/media/downloads/jdownloader" and
+      all(no_host_path(v) and not v.get("read_only") for v in jmounts.values()),
+      "JDownloader: solo due mount dedicati e directory preesistenti")
+check(serve["Web"].get("x.ts.net:5800", {}).get("Handlers", {}).get("/", {}).get("Proxy")
+      == "https+insecure://jdownloader:5800", "JDownloader: proxy HTTPS Tailscale")
 
 cp = hardened("copyparty")
 if cp:
