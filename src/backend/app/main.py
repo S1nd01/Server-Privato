@@ -2,7 +2,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 
 import logging
-import json
 import os
 from pathlib import Path
 from typing import Literal
@@ -18,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import access, accounts, backup, desired, login_history, stats, tailscale
+from . import access, accounts, backup, desired, login_history, probe, stats, tailscale
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
@@ -49,24 +48,10 @@ app.include_router(backup.router)
 
 @app.get("/api/downloads")
 def downloads_status():
-    """Admin-only by require_access. Read the monitor's sanitized local snapshot."""
-    path = Path("/data/datadir/download-monitor/state/status.json")
-    try:
-        with path.open("rb") as file:
-            body = file.read(1024 * 1024 + 1)
-        if len(body) > 1024 * 1024:
-            raise ValueError("Snapshot too large")
-        data = json.loads(body)
-        if not isinstance(data, dict) or data.get("status") not in {"ready", "not_configured", "unavailable"}:
-            raise ValueError("Invalid snapshot")
-        updated = data.get("updated_at")
-        if not isinstance(updated, (int, float)) or not 0 <= time.time() - updated < 240:
-            return {"status": "stale", "notifications": "unknown"}
-        return data
-    except FileNotFoundError:
+    """Admin-only; use the isolated metadata probe, never mount personal data."""
+    if not probe.configured():
         return {"status": "not_configured", "notifications": "not_configured"}
-    except (OSError, ValueError):
-        return {"status": "unavailable", "notifications": "unknown"}
+    return probe.request("downloads")
 
 
 @app.exception_handler(RequestValidationError)
