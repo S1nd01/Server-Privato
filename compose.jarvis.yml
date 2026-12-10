@@ -1,0 +1,61 @@
+# Pilot standalone: non unire a compose.yaml. Nessuna rete o volume del server principale.
+name: homeserver-jarvis
+services:
+  jarvis:
+    profiles: ["jarvis"]
+    build:
+      context: ./src/jarvis
+      dockerfile: Dockerfile
+    image: homeserver-jarvis:pilot
+    init: true
+    user: "1000:1000"
+    environment:
+      HOME: /home/node
+      JARVIS_BRIDGE_HOST: "0.0.0.0"
+      JARVIS_BRIDGE_PORT: "8787"
+      JARVIS_ALLOW_WRITES: "0"
+      JARVIS_MCP_SERVERS: ""
+      JARVIS_ACCOUNT_CONNECTORS: "0"
+      JARVIS_DISABLE: "browser,camera"
+      JARVIS_ALLOWED_HOSTS: ""
+      JARVIS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      JARVIS_ALLOW_NO_ORIGIN: "0"
+      JARVIS_WORKSPACE: /home/node/.jarvis/workspace
+      JARVIS_FILE_ROOTS: ""
+      JARVIS_KEEP_TRANSCRIPTS: "0"
+      JARVIS_DEBUG: "0"
+      ANTHROPIC_API_KEY: ${JARVIS_ANTHROPIC_API_KEY:-}
+    ports:
+      - "127.0.0.1:5173:4173"
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - jarvis-home:/home/node
+    networks:
+      - jarvis
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777,size=256m
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    cpus: 2.0
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:8787/health'),fetch('http://127.0.0.1:4173/')]).then(r=>{if(r.some(x=>!x.ok))process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+networks:
+  jarvis:
+
+volumes:
+  jarvis-home:
