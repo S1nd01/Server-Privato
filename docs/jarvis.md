@@ -72,6 +72,22 @@ un host fidato, a singolo utente, non per ambienti multiutente.
 Non aggiungerlo a Tailscale Serve fino all'integrazione dell'autenticazione
 HTTP e WebSocket e alla verifica delle regole di rete.
 
+### Errore EROFS di Vite
+
+Se i log riportano `node_modules/.vite-temp` e `EROFS`, il vecchio
+launcher tentava di compilare la configurazione TypeScript a runtime.
+Il launcher aggiornato usa l'API preview con `configFile: false` e cache
+in `/tmp` (tmpfs); il dist e' gia' costruito durante la build.
+Non disattivare `read_only`. Aggiornare e ricreare solo il pilot:
+
+```bash
+git pull --ff-only
+docker compose -f compose.jarvis.yml --profile jarvis up -d --build --force-recreate jarvis
+docker compose -f compose.jarvis.yml --profile jarvis ps
+curl -fsS http://127.0.0.1:8787/health
+curl -fsS -o /dev/null -w 'Frontend HTTP %{http_code}\n' http://127.0.0.1:5173/
+```
+
 ### Verifiche e arresto
 
 ```bash
