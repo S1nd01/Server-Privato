@@ -2,7 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
-export PILOT_STATE
+export PILOT_STATE PILOT_UID PILOT_GID
+PILOT_UID=$(id -u)
+PILOT_GID=$(id -g)
 PILOT_STATE=$(mktemp -d)
 project="authelia-pilot-$RANDOM-$$"
 compose=(docker compose --project-name "$project" -f compose.yaml)

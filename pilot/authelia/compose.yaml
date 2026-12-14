@@ -2,6 +2,7 @@ name: homeserver-authelia-pilot
 services:
   authelia:
     image: authelia/authelia:4.39.28
+    user: "${PILOT_UID:?Use smoke.sh}:${PILOT_GID:?Use smoke.sh}"
     volumes:
       - ${PILOT_STATE:?Use smoke.sh}/authelia:/config
     security_opt:
