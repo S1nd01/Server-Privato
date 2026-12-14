@@ -1,7 +1,7 @@
 name: Collaudo dei due container
 on:
   push:
-    branches: [feat/host-isolated]
+    branches: [feat/host-isolated, feat/host-immich-pilot]
   pull_request:
     paths:
       - compose.host.yml

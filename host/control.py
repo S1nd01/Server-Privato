@@ -1,7 +1,7 @@
 """Narrow Supervisor RPC surface: no shell or Docker socket."""
 from supervisor.rpcinterface import SupervisorNamespaceRPCInterface
 
-PROGRAMS = frozenset({"jellyfin", "ntfy", "syncthing"})
+PROGRAMS = frozenset({"jellyfin", "ntfy", "syncthing", "immich"})
 
 
 def _program(name):

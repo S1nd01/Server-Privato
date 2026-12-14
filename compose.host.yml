@@ -10,13 +10,17 @@ services:
       HOST_PILOT_NTFY_PORT: ${HOST_PILOT_NTFY_PORT:-12586}
       HOST_PILOT_SYNC_PORT: ${HOST_PILOT_SYNC_PORT:-18384}
       HOST_PILOT_SYNC_PASSWORD: ${HOST_PILOT_SYNC_PASSWORD:?Imposta HOST_PILOT_SYNC_PASSWORD nel tuo ambiente}
+      HOST_PILOT_IMMICH_PORT: ${HOST_PILOT_IMMICH_PORT:-12283}
       HOST_PILOT_JELLYFIN_PORT: ${HOST_PILOT_JELLYFIN_PORT:-18096}
     ports:
       - "127.0.0.1:${HOST_PILOT_PANEL_PORT:-18088}:80"
       - "127.0.0.1:${HOST_PILOT_JELLYFIN_PORT:-18096}:8096"
       - "127.0.0.1:${HOST_PILOT_NTFY_PORT:-12586}:2586"
       - "127.0.0.1:${HOST_PILOT_SYNC_PORT:-18384}:8384"
+      - "127.0.0.1:${HOST_PILOT_IMMICH_PORT:-12283}:2283"
     volumes:
+      - pilot-postgres:/var/lib/host-pg
+      - pilot-photos:/var/lib/host-photos
       - pilot-tailscale:/var/lib/host-tailscale
       - pilot-ntfy:/var/lib/ntfy
       - pilot-sync:/var/lib/host-sync
@@ -40,3 +44,5 @@ volumes:
   pilot-ntfy:
   pilot-sync:
   pilot-tailscale:
+  pilot-postgres:
+  pilot-photos:

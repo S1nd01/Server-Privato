@@ -6,13 +6,19 @@ export DNS_PILOT_PASSWORD="$(openssl rand -hex 24)"
 export HOST_PILOT_TAILSCALE_MODE=offline
 export HOST_PILOT_SYNC_PASSWORD="$(openssl rand -hex 24)"
 export HOST_PILOT_PANEL_PORT=${HOST_PILOT_PANEL_PORT:-18088}
+export HOST_PILOT_IMMICH_PORT=${HOST_PILOT_IMMICH_PORT:-12283}
 export HOST_PILOT_JELLYFIN_PORT=${HOST_PILOT_JELLYFIN_PORT:-18096}
 export HOST_PILOT_NTFY_PORT=${HOST_PILOT_NTFY_PORT:-12586}
 export HOST_PILOT_SYNC_PORT=${HOST_PILOT_SYNC_PORT:-18384}
 export DNS_PILOT_PORT=${DNS_PILOT_PORT:-15353}
 host=(docker compose -p "homeserver-host-smoke-$$" -f compose.host.yml)
 dns=(docker compose -p "homeserver-paired-dns-$$" -f compose.dns.yml)
+test_tmp=$(mktemp -d)
 cleanup() {
+    local code=$?
+    if [[ "$code" != 0 ]]; then "${host[@]}" logs --tail 85 host >&2 || true; fi
+    rm -f -- "$test_tmp/asset"
+    rmdir "$test_tmp"
     "${host[@]}" down -v
     "${dns[@]}" down -v
 }
@@ -119,10 +125,10 @@ assert status == 200 and len(entries) == 1
 assert entries[0]["id"] == "jellyfin" and entries[0]["url_port"] == jellyfin
 assert request(panel, "/api/services/jellyfin/stop", method="POST", cookie=viewer)[0] == 403
 status, _, data = request(panel, "/api/services", cookie=admin)
-assert status == 200 and {x["id"] for x in json.loads(data)} == {"jellyfin", "ntfy", "syncthing"}
+assert status == 200 and {x["id"] for x in json.loads(data)} == {"jellyfin", "ntfy", "syncthing", "immich"}
 status, _, data = request(panel, "/api/services", cookie=admin, host="homeserver-pilot.example.ts.net")
 assert status == 200 and {x["id"]: x["url_port"] for x in json.loads(data)} == {
-    "jellyfin": 8096, "ntfy": 2586, "syncthing": 8384,
+    "jellyfin": 8096, "ntfy": 2586, "syncthing": 8384, "immich": 2283,
 }
 assert request(panel, "/api/services/panel/stop", method="POST", cookie=admin)[0] == 404
 for _ in range(40):
@@ -150,6 +156,11 @@ assert request(panel, "/api/services/jellyfin/restart", method="POST", cookie=ad
 wait_jellyfin()
 print("Host OK: homepage, Jellyfin, ntfy privato, Syncthing con login e permessi del pannello")
 PY
+export IMMICH_TEST_PASSWORD="$(openssl rand -hex 24)"
+python3 host/immich-smoke.py seed "$test_tmp/asset"
+"${host[@]}" down
+"${host[@]}" up -d --no-build --wait --wait-timeout 90
+python3 host/immich-smoke.py verify "$test_tmp/asset"
 "${host[@]}" down
 # First request for this domain on the isolated stack, now that host is down.
 for proto in +notcp +tcp; do

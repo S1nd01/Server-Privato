@@ -22,5 +22,6 @@ if (
 ts serve --yes --bg --https=443 http://127.0.0.1:80
 ts serve --yes --bg --https=8096 http://127.0.0.1:8096
 ts serve --yes --bg --https=2586 http://127.0.0.1:2586
+ts serve --yes --bg --https=2283 http://127.0.0.1:2283
 ts serve --yes --bg --https=8384 http://127.0.0.1:8384
 ts serve status

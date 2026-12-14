@@ -79,3 +79,17 @@ Pubblica nel tailnet Pannello (443), Jellyfin (8096), ntfy (2586) e Syncthing
 (8384); non attiva Funnel, non annuncia subnet e non modifica il DNS di casa.
 HTTPS e i permessi del tailnet vanno verificati da un altro dispositivo
 prima della migrazione reale. Riferimento: [Tailscale userspace](https://tailscale.com/docs/concepts/userspace-networking).
+
+## Pilota Immich
+
+Il prototipo affianca Immich 3.3.3, PostgreSQL 14 con VectorChord e Valkey ai
+servizi già presenti nel container host. L'interfaccia di prova di Immich
+ascolta sul Dell solo su localhost:12283. PostgreSQL non pubblica porte e
+Valkey usa soltanto un socket Unix. La password del database è generata al
+primo avvio del volume di prova e non è inclusa nel repository.
+
+Il collaudo carica un PNG generato in memoria, ricrea il container e confronta
+l'originale recuperato. In questo profilo non vengono montati i dati del
+server reale. Il riconoscimento facciale e la ricerca semantica sono
+disabilitati; ripristino di un backup reale, migrazione delle librerie e
+test con Tailscale restano fuori da questa fase.

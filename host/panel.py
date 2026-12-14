@@ -36,6 +36,7 @@ class UnixTransport(Transport):
 
 
 PROGRAMS = {
+    "immich": ("Immich", "HOST_PILOT_IMMICH_PORT", "12283", 2283, "/"),
     "jellyfin": ("Jellyfin", "HOST_PILOT_JELLYFIN_PORT", "18096", 8096, "/web/"),
     "ntfy": ("ntfy", "HOST_PILOT_NTFY_PORT", "12586", 2586, "/"),
     "syncthing": ("Syncthing", "HOST_PILOT_SYNC_PORT", "18384", 8384, "/"),

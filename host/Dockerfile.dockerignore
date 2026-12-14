@@ -5,6 +5,9 @@
 !host/control.py
 !host/panel.py
 !host/ntfy.yml
+!host/postgres-start.sh
+!host/immich-start.sh
+!host/immich-config.json
 !host/sync_start.py
 !host/tailscale-start.sh
 !host/tailscale-serve.sh
