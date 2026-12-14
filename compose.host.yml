@@ -1,0 +1,30 @@
+name: homeserver-host-pilot
+services:
+  host:
+    build:
+      context: .
+      dockerfile: host/Dockerfile
+    image: homeserver-host-pilot:local
+    environment:
+      HOST_PILOT_JELLYFIN_PORT: ${HOST_PILOT_JELLYFIN_PORT:-18096}
+    ports:
+      - "127.0.0.1:${HOST_PILOT_PANEL_PORT:-18088}:80"
+      - "127.0.0.1:${HOST_PILOT_JELLYFIN_PORT:-18096}:8096"
+    volumes:
+      - pilot-panel:/data/panel
+      - pilot-jellyfin-config:/config
+      - pilot-jellyfin-cache:/cache
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 45s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1/api/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 20s
+volumes:
+  pilot-panel:
+  pilot-jellyfin-config:
+  pilot-jellyfin-cache:

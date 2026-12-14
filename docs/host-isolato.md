@@ -1,0 +1,44 @@
+# Host isolato: Pannello e Jellyfin
+
+Il branch contiene un primo profilo a due container **di prova**: il progetto
+DNS e, in un progetto separato, l'host con nginx, API del Pannello e Jellyfin.
+Non usare questo profilo per sostituire il Compose di produzione.
+
+Il Pannello riusa login, sessioni e permessi dell'applicazione. Un account
+standard abilitato a Jellyfin può aprirlo; gli amministratori possono gestire
+il processo Jellyfin senza collegare il socket Docker. Il socket UNIX interno
+espone soltanto quattro operazioni sul processo Jellyfin. Il backend, nginx e
+Jellyfin usano utenti diversi; i due HTTP di prova sono pubblicati soltanto
+su loopback. Non viene montato alcun percorso della produzione.
+
+## Collaudo
+
+```bash
+export DNS_PILOT_PASSWORD="$(openssl rand -hex 24)"
+docker compose -f compose.dns.yml build dns
+docker compose -f compose.host.yml build host
+unset DNS_PILOT_PASSWORD
+./host/smoke-test.sh
+```
+
+Il test crea utenti temporanei e usa i progetti Compose con nomi distinti,
+sulle porte locali 18088 e 18096 per l'host, 15353 per il DNS. Verifica
+homepage, login, collegamento dichiarato dal pannello, web UI di Jellyfin,
+permessi e avvio/arresto/riavvio del singolo processo. Poi esegue `down` solo
+per il progetto host e verifica una risoluzione DNS via UDP e TCP. Alla fine
+rimuove soltanto i volumi temporanei del test.
+
+## Prima della sostituzione del server attuale
+
+- Portare Immich con PostgreSQL, estensione vettoriale, Redis e ML mantenendo
+  versioni e procedure di backup/ripristino; verificare un ripristino su copie.
+- Portare Tailscale Serve e verificare da un dispositivo connesso, senza
+  registrare la stessa identità Tailscale in parallelo.
+- Portare o sostituire gli altri servizi del catalogo, backup a richiesta,
+  statistiche e aggiornamenti. Il controllo Docker globale non è un sostituto
+  del controllo dei processi; alcuni strumenti oggi monitorano Docker stesso.
+- Verificare che ogni ruolo conservi i suoi permessi, progettare i limiti di
+  risorse e i controlli di isolamento che erano distinti per container.
+- Prima della produzione, fare il backup verificato e conservare un percorso
+  di ritorno alla configurazione precedente. Provare le porte LAN e il DNS
+  con host spento senza rendere la porta DNS raggiungibile da Internet.
