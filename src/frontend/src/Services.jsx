@@ -337,14 +337,23 @@ export function ServicesPage({
   busyMode,
   onDetails,
 }) {
+  const securityIds = ["vaultwarden", "pihole", "unbound"];
+  const securityRows = securityIds
+    .map((id) => services.find((service) => service.id === id))
+    .filter(Boolean);
   const groups = [
     {
       title: "Servizi",
-      rows: services.filter((service) => service.group !== "utility"),
+      rows: services.filter(
+        (service) => service.group !== "utility" && !securityIds.includes(service.id),
+      ),
     },
+    { title: "Sicurezza", rows: securityRows },
     {
       title: "Utility",
-      rows: services.filter((service) => service.group === "utility"),
+      rows: services.filter(
+        (service) => service.group === "utility" && !securityIds.includes(service.id),
+      ),
     },
   ];
   return (
@@ -372,7 +381,7 @@ export function ServicesPage({
         ({ title, rows }) =>
           rows.length > 0 && (
             <section className="service-section" aria-label={title} key={title}>
-              {title === "Utility" && <h2>{title}</h2>}
+              {title !== "Servizi" && <h2>{title}</h2>}
               <div className="service-grid">
                 {rows.map((service) => (
                   <ServiceCard

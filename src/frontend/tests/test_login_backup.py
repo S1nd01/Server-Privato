@@ -30,6 +30,10 @@ def test_login_backup_e_controlli(frontend_url):
         "/api/services": [{
             "id": "jellyfin", "name": "Jellyfin", "can_stop": True,
             "status": "running", "containers": [{"name": "jellyfin", "status": "running"}],
+        }, {
+            "id": "pihole", "name": "Pi-hole", "status": "running", "containers": [],
+        }, {
+            "id": "vaultwarden", "name": "Vaultwarden", "status": "running", "containers": [],
         }],
         "/api/stats": {},
         "/api/host/reboot": {"enabled": False},
@@ -80,6 +84,11 @@ def test_login_backup_e_controlli(frontend_url):
             page.get_by_label("Username").fill("admin")
             page.get_by_label("Password", exact=True).fill(PASSWORD)
             page.get_by_role("button", name="Accedi", exact=True).click()
+            security = page.get_by_role("region", name="Sicurezza")
+            expect(security.get_by_role("heading", level=3)).to_have_text(["Vaultwarden", "Pi-hole"])
+            expect(page.get_by_role("region", name="Servizi", exact=True).get_by_role(
+                "heading", level=3,
+            )).to_have_text(["Jellyfin"])
             page.get_by_role("navigation").get_by_text("Backup", exact=True).click()
             expect(page.get_by_text("Ultimo backup completo")).to_be_visible()
             expect(page.get_by_text("Ultimo backup parziale")).to_be_visible()
