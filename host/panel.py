@@ -35,24 +35,34 @@ class UnixTransport(Transport):
         return self._connection[1]
 
 
-def media(action: Literal["state", "start", "stop", "restart"]):
+PROGRAMS = {
+    "jellyfin": ("Jellyfin", "HOST_PILOT_JELLYFIN_PORT", "18096", "/web/"),
+    "ntfy": ("ntfy", "HOST_PILOT_NTFY_PORT", "12586", "/"),
+    "syncthing": ("Syncthing", "HOST_PILOT_SYNC_PORT", "18384", "/"),
+}
+
+
+def media(name: str, action: Literal["state", "start", "stop", "restart"]):
     try:
         with ServerProxy("http://localhost/RPC2", transport=UnixTransport()) as proxy:
-            return getattr(proxy.media, action)()
+            return getattr(proxy.media, action)(name)
     except (OSError, Error, http.client.HTTPException):
-        raise HTTPException(503, "Controllo Jellyfin non disponibile") from None
+        raise HTTPException(503, "Controllo del processo non disponibile") from None
 
 
-def service(admin: bool):
-    state = media("state")
+def service(name: str, admin: bool):
+    if name not in PROGRAMS:
+        raise HTTPException(404, "Servizio non disponibile nel pilota")
+    label, port_env, default_port, path = PROGRAMS[name]
+    state = media(name, "state")
     status = "running" if state == "RUNNING" else "partial" if state == "STARTING" else "stopped"
     return {
-        "id": "jellyfin",
-        "name": "Jellyfin",
-        "description": "Riproduzione multimediale (istanza di prova)",
+        "id": name,
+        "name": label,
+        "description": "Istanza di prova isolata",
         "scheme": "http",
-        "url_port": int(os.getenv("HOST_PILOT_JELLYFIN_PORT", "18096")),
-        "path": "/web/",
+        "url_port": int(os.getenv(port_env, default_port)),
+        "path": path,
         "ts_only": False,
         "group": "",
         "can_stop": admin,
@@ -65,23 +75,26 @@ def service(admin: bool):
 def services(request: Request):
     user = request.state.user
     admin = user["role"] == "admin"
-    return [service(admin)] if admin or "jellyfin" in accounts.grants(user["id"]) else []
+    granted = None if admin else accounts.grants(user["id"])
+    return [service(name, admin) for name in PROGRAMS if granted is None or name in granted]
 
 
-@app.get("/api/services/jellyfin")
-def jellyfin():
-    return service(True)
+@app.get("/api/services/{name}")
+def detail(name: str):
+    return service(name, True)
 
 
-@app.post("/api/services/jellyfin/{action}")
-def action(action: Literal["start", "stop", "restart"]):
-    state = media("state")
+@app.post("/api/services/{name}/{action}")
+def action(name: str, action: Literal["start", "stop", "restart"]):
+    if name not in PROGRAMS:
+        raise HTTPException(404, "Servizio non disponibile nel pilota")
+    state = media(name, "state")
     if action == "start" and state in ("RUNNING", "STARTING"):
-        return service(True)
+        return service(name, True)
     if action == "stop" and state in ("STOPPED", "EXITED", "FATAL"):
-        return service(True)
-    media(action)
-    return service(True)
+        return service(name, True)
+    media(name, action)
+    return service(name, True)
 
 
 @app.get("/api/modes")

@@ -6,11 +6,18 @@ services:
       dockerfile: host/Dockerfile
     image: homeserver-host-pilot:local
     environment:
+      HOST_PILOT_NTFY_PORT: ${HOST_PILOT_NTFY_PORT:-12586}
+      HOST_PILOT_SYNC_PORT: ${HOST_PILOT_SYNC_PORT:-18384}
+      HOST_PILOT_SYNC_PASSWORD: ${HOST_PILOT_SYNC_PASSWORD:?Imposta HOST_PILOT_SYNC_PASSWORD nel tuo ambiente}
       HOST_PILOT_JELLYFIN_PORT: ${HOST_PILOT_JELLYFIN_PORT:-18096}
     ports:
       - "127.0.0.1:${HOST_PILOT_PANEL_PORT:-18088}:80"
       - "127.0.0.1:${HOST_PILOT_JELLYFIN_PORT:-18096}:8096"
+      - "127.0.0.1:${HOST_PILOT_NTFY_PORT:-12586}:2586"
+      - "127.0.0.1:${HOST_PILOT_SYNC_PORT:-18384}:8384"
     volumes:
+      - pilot-ntfy:/var/lib/ntfy
+      - pilot-sync:/var/lib/host-sync
       - pilot-panel:/data/panel
       - pilot-jellyfin-config:/config
       - pilot-jellyfin-cache:/cache
@@ -28,3 +35,5 @@ volumes:
   pilot-panel:
   pilot-jellyfin-config:
   pilot-jellyfin-cache:
+  pilot-ntfy:
+  pilot-sync:

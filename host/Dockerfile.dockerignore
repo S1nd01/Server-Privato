@@ -1,8 +1,11 @@
 **
 !host/
 !host/Dockerfile
+!host/entrypoint.sh
 !host/control.py
 !host/panel.py
+!host/ntfy.yml
+!host/sync_start.py
 !host/supervisord.conf
 !nginx/
 !nginx/default.conf

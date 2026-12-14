@@ -1,23 +1,31 @@
-"""Supervisor RPC surface: no shell, arbitrary process names or Docker socket."""
+"""Narrow Supervisor RPC surface: no shell or Docker socket."""
 from supervisor.rpcinterface import SupervisorNamespaceRPCInterface
+
+PROGRAMS = frozenset({"jellyfin", "ntfy", "syncthing"})
+
+
+def _program(name):
+    if name not in PROGRAMS:
+        raise ValueError("Unknown allowed program")
+    return name
 
 
 def make_interface(supervisord):
     privileged = SupervisorNamespaceRPCInterface(supervisord)
 
     class Media:
-        def state(self):
-            return privileged.getProcessInfo("jellyfin")["statename"]
+        def state(self, name):
+            return privileged.getProcessInfo(_program(name))["statename"]
 
-        def start(self):
-            return privileged.startProcess("jellyfin", False)
+        def start(self, name):
+            return privileged.startProcess(_program(name), False)
 
-        def stop(self):
-            return privileged.stopProcess("jellyfin", True)
+        def stop(self, name):
+            return privileged.stopProcess(_program(name), True)
 
-        def restart(self):
-            if self.state() not in ("STOPPED", "EXITED", "FATAL", "UNKNOWN"):
-                self.stop()
-            return self.start()
+        def restart(self, name):
+            if self.state(name) not in ("STOPPED", "EXITED", "FATAL", "UNKNOWN"):
+                self.stop(name)
+            return self.start(name)
 
     return Media()

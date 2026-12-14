@@ -1,0 +1,37 @@
+name: Collaudo dei due container
+on:
+  push:
+    branches: [feat/host-isolated]
+  pull_request:
+    paths:
+      - compose.host.yml
+      - compose.dns.yml
+      - host/**
+      - dns/**
+      - src/backend/**
+      - src/frontend/**
+      - src/hero/**
+      - nginx/**
+      - unbound/**
+      - .github/workflows/two-container-pilot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dipendenze del collaudo
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dnsutils
+      - name: Build delle due immagini
+        run: |
+          DNS_PILOT_PASSWORD="$(openssl rand -hex 24)" docker compose -f compose.dns.yml build dns
+          HOST_PILOT_SYNC_PASSWORD="$(openssl rand -hex 24)" docker compose -f compose.host.yml build host
+      - name: Rete, login, permessi, processi e DNS indipendente
+        run: ./host/smoke-test.sh

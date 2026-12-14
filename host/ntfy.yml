@@ -1,0 +1,5 @@
+listen-http: ":2586"
+cache-file: "/var/lib/ntfy/cache.db"
+auth-file: "/var/lib/ntfy/users.db"
+auth-default-access: "deny-all"
+enable-signup: false

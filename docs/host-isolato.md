@@ -1,13 +1,13 @@
 # Host isolato: Pannello e Jellyfin
 
 Il branch contiene un primo profilo a due container **di prova**: il progetto
-DNS e, in un progetto separato, l'host con nginx, API del Pannello e Jellyfin.
+DNS e, in un progetto separato, l'host con nginx, API del Pannello, Jellyfin, ntfy e Syncthing.
 Non usare questo profilo per sostituire il Compose di produzione.
 
 Il Pannello riusa login, sessioni e permessi dell'applicazione. Un account
 standard abilitato a Jellyfin può aprirlo; gli amministratori possono gestire
-il processo Jellyfin senza collegare il socket Docker. Il socket UNIX interno
-espone soltanto quattro operazioni sul processo Jellyfin. Il backend, nginx e
+i tre processi senza collegare il socket Docker. Il socket UNIX interno
+espone soltanto quattro operazioni, solo per Jellyfin, ntfy e Syncthing. Il backend, nginx e
 Jellyfin usano utenti diversi; i due HTTP di prova sono pubblicati soltanto
 su loopback. Non viene montato alcun percorso della produzione.
 
@@ -15,16 +15,18 @@ su loopback. Non viene montato alcun percorso della produzione.
 
 ```bash
 export DNS_PILOT_PASSWORD="$(openssl rand -hex 24)"
+export HOST_PILOT_SYNC_PASSWORD="$(openssl rand -hex 24)"
 docker compose -f compose.dns.yml build dns
 docker compose -f compose.host.yml build host
-unset DNS_PILOT_PASSWORD
+unset DNS_PILOT_PASSWORD HOST_PILOT_SYNC_PASSWORD
 ./host/smoke-test.sh
 ```
 
 Il test crea utenti temporanei e usa i progetti Compose con nomi distinti,
-sulle porte locali 18088 e 18096 per l'host, 15353 per il DNS. Verifica
+sulle porte locali 18088, 18096, 12586 e 18384 per l'host e 15353 per il DNS. Verifica
 homepage, login, collegamento dichiarato dal pannello, web UI di Jellyfin,
-permessi e avvio/arresto/riavvio del singolo processo. Poi esegue `down` solo
+permessi e avvio/arresto/riavvio di Jellyfin. ntfy nega le pubblicazioni anonime;
+Syncthing richiede accesso, non carica cartelle e disattiva discovery e relay. Poi esegue `down` solo
 per il progetto host e verifica una risoluzione DNS via UDP e TCP. Alla fine
 rimuove soltanto i volumi temporanei del test.
 
@@ -42,3 +44,14 @@ rimuove soltanto i volumi temporanei del test.
 - Prima della produzione, fare il backup verificato e conservare un percorso
   di ritorno alla configurazione precedente. Provare le porte LAN e il DNS
   con host spento senza rendere la porta DNS raggiungibile da Internet.
+
+
+Per vedere cosa resta, da una copia che può risolvere la configurazione Compose:
+
+```bash
+docker compose --profile '*' config --format json | python3 host/coverage.py
+```
+
+Per una verifica prima del passaggio aggiungere `--require-complete`: fallisce
+anche se funzionalità essenziali di un servizio elencato non sono ancora coperte.
+Jarvis e altri progetti Compose separati richiedono un inventario a parte.

@@ -3,8 +3,11 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 export DNS_PILOT_PASSWORD="$(openssl rand -hex 24)"
+export HOST_PILOT_SYNC_PASSWORD="$(openssl rand -hex 24)"
 export HOST_PILOT_PANEL_PORT=${HOST_PILOT_PANEL_PORT:-18088}
 export HOST_PILOT_JELLYFIN_PORT=${HOST_PILOT_JELLYFIN_PORT:-18096}
+export HOST_PILOT_NTFY_PORT=${HOST_PILOT_NTFY_PORT:-12586}
+export HOST_PILOT_SYNC_PORT=${HOST_PILOT_SYNC_PORT:-18384}
 export DNS_PILOT_PORT=${DNS_PILOT_PORT:-15353}
 host=(docker compose -p "homeserver-host-smoke-$$" -f compose.host.yml)
 dns=(docker compose -p "homeserver-paired-dns-$$" -f compose.dns.yml)
@@ -24,7 +27,25 @@ password = os.environ["HOST_TEST_PASSWORD"]
 accounts.save_user("test-admin", password, admin=True)
 accounts.save_user("test-viewer", password, services=["jellyfin"])
 '
+# Retrieve only the disposable pilot API key inside the test process.
+for ((i = 0; i < 30; i++)); do
+    if key=$("${host[@]}" exec -T -u syncsvc host python -c '
+import xml.etree.ElementTree as ET
+gui = ET.parse("/var/lib/host-sync/config.xml").getroot().find("gui")
+assert gui.findtext("user") == "pilot" and (gui.findtext("password") or "").startswith("$2")
+key = gui.findtext("apikey")
+assert key
+print(key)
+' 2>/dev/null); then
+        export HOST_TEST_SYNC_API_KEY="$key"
+        unset key
+        break
+    fi
+    sleep 1
+done
+: "${HOST_TEST_SYNC_API_KEY:?Syncthing did not initialize its protected API}"
 python3 - <<'PY'
+import base64
 import http.client
 import json
 import os
@@ -33,10 +54,15 @@ import time
 panel = int(os.environ["HOST_PILOT_PANEL_PORT"])
 jellyfin = int(os.environ["HOST_PILOT_JELLYFIN_PORT"])
 password = os.environ["HOST_TEST_PASSWORD"]
+ntfy = int(os.environ["HOST_PILOT_NTFY_PORT"])
+sync = int(os.environ["HOST_PILOT_SYNC_PORT"])
+sync_key = os.environ["HOST_TEST_SYNC_API_KEY"]
 
-def request(port, path, *, method="GET", body=None, cookie=None):
+def request(port, path, *, method="GET", body=None, cookie=None, api_key=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=35)
     headers = {"Content-Type": "application/json", "X-HomeServer-Request": "1"}
+    if api_key:
+        headers["X-API-Key"] = api_key
     if cookie:
         headers["Cookie"] = cookie
     try:
@@ -72,6 +98,23 @@ entries = json.loads(data)
 assert status == 200 and len(entries) == 1
 assert entries[0]["id"] == "jellyfin" and entries[0]["url_port"] == jellyfin
 assert request(panel, "/api/services/jellyfin/stop", method="POST", cookie=viewer)[0] == 403
+status, _, data = request(panel, "/api/services", cookie=admin)
+assert status == 200 and {x["id"] for x in json.loads(data)} == {"jellyfin", "ntfy", "syncthing"}
+assert request(panel, "/api/services/panel/stop", method="POST", cookie=admin)[0] == 404
+for _ in range(40):
+    try:
+        if request(ntfy, "/v1/health")[0] == 200 and request(sync, "/rest/system/status", api_key=sync_key)[0] == 200:
+            break
+    except OSError:
+        pass
+    time.sleep(1)
+else:
+    raise AssertionError("ntfy and Syncthing did not become ready")
+assert request(ntfy, "/test-do-not-publish", method="POST", body={"message": "smoke"})[0] in (401, 403)
+status, _, data = request(sync, "/rest/system/status")
+assert status in (401, 403) or (status == 200 and not data.lstrip().startswith(b"{"))
+status, _, data = request(sync, "/rest/system/status", api_key=sync_key)
+assert status == 200 and json.loads(data).get("myID")
 wait_jellyfin()
 assert request(jellyfin, entries[0]["path"] + "index.html")[0] == 200
 status, _, data = request(panel, "/api/services/jellyfin/stop", method="POST", cookie=admin)
@@ -81,7 +124,7 @@ assert request(panel, "/api/services/jellyfin/start", method="POST", cookie=admi
 wait_jellyfin()
 assert request(panel, "/api/services/jellyfin/restart", method="POST", cookie=admin)[0] == 200
 wait_jellyfin()
-print("Host OK: homepage, login, link di Jellyfin, autorizzazioni e controllo del processo")
+print("Host OK: homepage, Jellyfin, ntfy privato, Syncthing con login e permessi del pannello")
 PY
 "${host[@]}" down
 # First request for this domain on the isolated stack, now that host is down.
