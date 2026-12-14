@@ -1,0 +1,14 @@
+title: "Homeserver"
+subtitle: "Anteprima Homer"
+icon: "fas fa-house"
+header: true
+footer: false
+connectivityCheck: false
+services:
+  - name: "Homeserver"
+    icon: "fas fa-server"
+    items:
+      - name: "Apri il Pannello"
+        subtitle: "Accedi per vedere i servizi assegnati e i controlli"
+        icon: "fas fa-sliders"
+        url: "/"
