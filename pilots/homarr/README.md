@@ -19,4 +19,14 @@ Usare un Homarr **2.x separato** e una scheda **privata**, senza Internet/Funnel
 
 Il manifesto non è un backup o un file di importazione nativo Homarr. Gli oggetti in `sections[].apps[]` sono corpi per [POST /api/apps](https://homarr.dev/api-reference/apps/appRouter-create/); usarli individualmente su un'istanza vuota con un token con permesso app-create. Non rifare la creazione in blocco sulla stessa istanza: può duplicare elementi. Sostituire `/favicon.ico` con un'icona Homarr locale se necessario. Disattivare il monitoraggio delle tessere nella scheda; nessuna integrazione online è richiesta.
 
-Nell'editor Homarr creare un [Container](https://homarr.dev/docs/management/boards/) per `sections[].title` e inserire le app della relativa lista. Non eseguire `PUT /api/boards/{id}/content` su una scheda esistente: sostituisce le sezioni e gli elementi omessi e richiede il payload dell'editor e gli ID effettivi. La convalida qui riguarda copertura e destinazioni, non l'importazione in Homarr o il browser.
+## Payload nativo raggruppato
+
+Creare una nuova scheda privata con nome `homeserver-pilot-…` e senza elementi. Scaricare l'oggetto scheda tramite `board.getBoardByName`; conservare gli ID veri degli App dai risultati di `POST /api/apps` in un oggetto JSON indicizzato per `href`. Poi generare il corpo:
+
+```sh
+python3 pilots/homarr/board_payload.py --board empty-board.json --manifest homarr-admin.json --app-ids app-ids.json > content.json
+```
+
+Il generatore rifiuta schede pubbliche, con elementi o senza gli ID dei layout reali. Costruisce i Container e dispone le tessere nelle relative griglie desktop/mobile. Prima di inviare manualmente il JSON a [PUT /api/boards/{id}/content](https://homarr.dev/api-reference/boards/boardRouter-saveBoard/), rileggere la scheda (per verificare che sia ancora privata e vuota) e usare esclusivamente il suo ID. Non usare il JSON su una scheda in produzione. L'endpoint sostituisce il contenuto, non lo aggiunge.
+
+Il payload segue [le validazioni upstream](https://github.com/homarr-labs/homarr/blob/54c4e05/packages/validation/src/shared.ts); i test coprono forme, privacy e layout con fixture, non la chiamata a un'istanza o il browser.
