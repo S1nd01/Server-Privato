@@ -6,6 +6,7 @@ services:
       dockerfile: host/Dockerfile
     image: homeserver-host-pilot:local
     environment:
+      HOST_PILOT_TAILSCALE_MODE: ${HOST_PILOT_TAILSCALE_MODE:-off}
       HOST_PILOT_NTFY_PORT: ${HOST_PILOT_NTFY_PORT:-12586}
       HOST_PILOT_SYNC_PORT: ${HOST_PILOT_SYNC_PORT:-18384}
       HOST_PILOT_SYNC_PASSWORD: ${HOST_PILOT_SYNC_PASSWORD:?Imposta HOST_PILOT_SYNC_PASSWORD nel tuo ambiente}
@@ -16,6 +17,7 @@ services:
       - "127.0.0.1:${HOST_PILOT_NTFY_PORT:-12586}:2586"
       - "127.0.0.1:${HOST_PILOT_SYNC_PORT:-18384}:8384"
     volumes:
+      - pilot-tailscale:/var/lib/host-tailscale
       - pilot-ntfy:/var/lib/ntfy
       - pilot-sync:/var/lib/host-sync
       - pilot-panel:/data/panel
@@ -37,3 +39,4 @@ volumes:
   pilot-jellyfin-cache:
   pilot-ntfy:
   pilot-sync:
+  pilot-tailscale:

@@ -36,9 +36,9 @@ class UnixTransport(Transport):
 
 
 PROGRAMS = {
-    "jellyfin": ("Jellyfin", "HOST_PILOT_JELLYFIN_PORT", "18096", "/web/"),
-    "ntfy": ("ntfy", "HOST_PILOT_NTFY_PORT", "12586", "/"),
-    "syncthing": ("Syncthing", "HOST_PILOT_SYNC_PORT", "18384", "/"),
+    "jellyfin": ("Jellyfin", "HOST_PILOT_JELLYFIN_PORT", "18096", 8096, "/web/"),
+    "ntfy": ("ntfy", "HOST_PILOT_NTFY_PORT", "12586", 2586, "/"),
+    "syncthing": ("Syncthing", "HOST_PILOT_SYNC_PORT", "18384", 8384, "/"),
 }
 
 
@@ -50,10 +50,11 @@ def media(name: str, action: Literal["state", "start", "stop", "restart"]):
         raise HTTPException(503, "Controllo del processo non disponibile") from None
 
 
-def service(name: str, admin: bool):
+def service(name: str, admin: bool, request: Request):
     if name not in PROGRAMS:
         raise HTTPException(404, "Servizio non disponibile nel pilota")
-    label, port_env, default_port, path = PROGRAMS[name]
+    label, port_env, default_port, tailnet_port, path = PROGRAMS[name]
+    on_tailnet = (request.url.hostname or "").endswith(".ts.net")
     state = media(name, "state")
     status = "running" if state == "RUNNING" else "partial" if state == "STARTING" else "stopped"
     return {
@@ -61,7 +62,7 @@ def service(name: str, admin: bool):
         "name": label,
         "description": "Istanza di prova isolata",
         "scheme": "http",
-        "url_port": int(os.getenv(port_env, default_port)),
+        "url_port": tailnet_port if on_tailnet else int(os.getenv(port_env, default_port)),
         "path": path,
         "ts_only": False,
         "group": "",
@@ -76,25 +77,25 @@ def services(request: Request):
     user = request.state.user
     admin = user["role"] == "admin"
     granted = None if admin else accounts.grants(user["id"])
-    return [service(name, admin) for name in PROGRAMS if granted is None or name in granted]
+    return [service(name, admin, request) for name in PROGRAMS if granted is None or name in granted]
 
 
 @app.get("/api/services/{name}")
-def detail(name: str):
-    return service(name, True)
+def detail(name: str, request: Request):
+    return service(name, True, request)
 
 
 @app.post("/api/services/{name}/{action}")
-def action(name: str, action: Literal["start", "stop", "restart"]):
+def action(name: str, action: Literal["start", "stop", "restart"], request: Request):
     if name not in PROGRAMS:
         raise HTTPException(404, "Servizio non disponibile nel pilota")
     state = media(name, "state")
     if action == "start" and state in ("RUNNING", "STARTING"):
-        return service(name, True)
+        return service(name, True, request)
     if action == "stop" and state in ("STOPPED", "EXITED", "FATAL"):
-        return service(name, True)
+        return service(name, True, request)
     media(name, action)
-    return service(name, True)
+    return service(name, True, request)
 
 
 @app.get("/api/modes")

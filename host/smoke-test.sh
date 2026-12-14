@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 export DNS_PILOT_PASSWORD="$(openssl rand -hex 24)"
+export HOST_PILOT_TAILSCALE_MODE=offline
 export HOST_PILOT_SYNC_PASSWORD="$(openssl rand -hex 24)"
 export HOST_PILOT_PANEL_PORT=${HOST_PILOT_PANEL_PORT:-18088}
 export HOST_PILOT_JELLYFIN_PORT=${HOST_PILOT_JELLYFIN_PORT:-18096}
@@ -19,6 +20,24 @@ trap cleanup EXIT
 
 "${dns[@]}" up -d --no-build --wait --wait-timeout 90
 "${host[@]}" up -d --no-build --wait --wait-timeout 90
+ready=0
+for ((i = 0; i < 30; i++)); do
+    if local_status=$("${host[@]}" exec -T -u tailsvc host curl -fsS --max-time 2 \
+        --unix-socket /run/host-tailscale/tailscaled.sock \
+        http://local-tailscaled.sock/localapi/v0/status 2>/dev/null); then
+        python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["BackendState"] in {"NeedsLogin","NoState","Stopped"} and not s.get("TailscaleIPs")' <<<"$local_status"
+        ready=1
+        break
+    fi
+    sleep 1
+done
+test "$ready" -eq 1
+if "${host[@]}" exec -T -u tailsvc host host-tailscale-serve >/dev/null 2>&1; then
+    echo "Il pilota offline non deve pubblicare servizi" >&2
+    exit 1
+fi
+printf 'Tailscale OK offline: socket locale, nessuna identita e nessuna pubblicazione\n'
+
 export HOST_TEST_PASSWORD="$(openssl rand -hex 24)"
 "${host[@]}" exec -T -u panel -e HOST_TEST_PASSWORD host python -c '
 import os
@@ -45,7 +64,6 @@ print(key)
 done
 : "${HOST_TEST_SYNC_API_KEY:?Syncthing did not initialize its protected API}"
 python3 - <<'PY'
-import base64
 import http.client
 import json
 import os
@@ -58,9 +76,11 @@ ntfy = int(os.environ["HOST_PILOT_NTFY_PORT"])
 sync = int(os.environ["HOST_PILOT_SYNC_PORT"])
 sync_key = os.environ["HOST_TEST_SYNC_API_KEY"]
 
-def request(port, path, *, method="GET", body=None, cookie=None, api_key=None):
+def request(port, path, *, method="GET", body=None, cookie=None, api_key=None, host=None):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=35)
     headers = {"Content-Type": "application/json", "X-HomeServer-Request": "1"}
+    if host:
+        headers["Host"] = host
     if api_key:
         headers["X-API-Key"] = api_key
     if cookie:
@@ -100,6 +120,10 @@ assert entries[0]["id"] == "jellyfin" and entries[0]["url_port"] == jellyfin
 assert request(panel, "/api/services/jellyfin/stop", method="POST", cookie=viewer)[0] == 403
 status, _, data = request(panel, "/api/services", cookie=admin)
 assert status == 200 and {x["id"] for x in json.loads(data)} == {"jellyfin", "ntfy", "syncthing"}
+status, _, data = request(panel, "/api/services", cookie=admin, host="homeserver-pilot.example.ts.net")
+assert status == 200 and {x["id"]: x["url_port"] for x in json.loads(data)} == {
+    "jellyfin": 8096, "ntfy": 2586, "syncthing": 8384,
+}
 assert request(panel, "/api/services/panel/stop", method="POST", cookie=admin)[0] == 404
 for _ in range(40):
     try:

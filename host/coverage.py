@@ -10,6 +10,7 @@ VALIDATED = {
     "jellyfin": "host",
     "ntfy": "host",
     "syncthing": "host (GUI, non sincronizzazione fra dispositivi)",
+    "tailscale": "host (demone offline, HTTPS su tailnet non collaudato)",
     "pihole": "dns",
     "unbound": "dns",
 }

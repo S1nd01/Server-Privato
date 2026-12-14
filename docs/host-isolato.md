@@ -55,3 +55,27 @@ docker compose --profile '*' config --format json | python3 host/coverage.py
 Per una verifica prima del passaggio aggiungere `--require-complete`: fallisce
 anche se funzionalità essenziali di un servizio elencato non sono ancora coperte.
 Jarvis e altri progetti Compose separati richiedono un inventario a parte.
+
+## Tailscale nel container host
+
+L'immagine contiene il demone Tailscale in modalità userspace, senza
+`/dev/net/tun` né socket Docker. La modalità predefinita è `off`. Il smoke
+test usa `offline`: solo socket UNIX, identità in memoria, nessuna iscrizione
+al tailnet e nessun endpoint pubblicato. Il test copre anche le porte diverse
+che il Pannello restituisce a localhost e al dominio Tailscale.
+
+Il test remoto è separato. Solo su una nuova istanza di prova con un volume
+Tailscale vuoto, avviare l'host con `HOST_PILOT_TAILSCALE_MODE=manual`, quindi:
+```bash
+docker compose -f compose.host.yml exec -u tailsvc host \
+  tailscale --socket=/run/host-tailscale/tailscaled.sock up \
+  --hostname=homeserver-pilot --accept-dns=false
+# Completare il login nel tailnet di collaudo; non riusare i dati del nodo reale.
+docker compose -f compose.host.yml exec -u tailsvc host host-tailscale-serve
+```
+
+Serve è autorizzato dallo script solo sul nome distinto `homeserver-pilot`.
+Pubblica nel tailnet Pannello (443), Jellyfin (8096), ntfy (2586) e Syncthing
+(8384); non attiva Funnel, non annuncia subnet e non modifica il DNS di casa.
+HTTPS e i permessi del tailnet vanno verificati da un altro dispositivo
+prima della migrazione reale. Riferimento: [Tailscale userspace](https://tailscale.com/docs/concepts/userspace-networking).

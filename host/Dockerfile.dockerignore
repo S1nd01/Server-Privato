@@ -6,6 +6,8 @@
 !host/panel.py
 !host/ntfy.yml
 !host/sync_start.py
+!host/tailscale-start.sh
+!host/tailscale-serve.sh
 !host/supervisord.conf
 !nginx/
 !nginx/default.conf
