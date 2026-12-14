@@ -1,0 +1,24 @@
+name: homeserver-authelia-pilot
+services:
+  authelia:
+    image: authelia/authelia:4.39.28
+    volumes:
+      - ${PILOT_STATE:?Use smoke.sh}/authelia:/config
+    security_opt:
+      - no-new-privileges:true
+    networks: [auth]
+  nginx:
+    image: nginx:1.28-alpine
+    depends_on: [authelia]
+    ports:
+      - "127.0.0.1:18443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${PILOT_STATE:?Use smoke.sh}/tls:/pilot-tls:ro
+    security_opt:
+      - no-new-privileges:true
+    networks: [auth, ingress]
+networks:
+  auth:
+    internal: true
+  ingress:

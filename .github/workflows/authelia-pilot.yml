@@ -1,0 +1,22 @@
+name: Collaudo pilota Authelia
+on:
+  push:
+    paths:
+      - pilot/authelia/**
+      - .github/workflows/authelia-pilot.yml
+  pull_request:
+    paths:
+      - pilot/authelia/**
+      - .github/workflows/authelia-pilot.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n pilot/authelia/smoke.sh
+      - run: bash pilot/authelia/smoke.sh
