@@ -20,7 +20,7 @@ FROM ghcr.io/immich-app/immich-server@sha256:bae7664ff3aa4c2c1fcbdcdd86b40b10564
 FROM valkey/valkey@sha256:fea8b3e67b15729d4bb70589eb03367bab9ad1ee89c876f54327fc7c6e618571 AS valkey
 FROM ghcr.io/immich-app/postgres@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 AS pg14
 RUN set -eu; mkdir -p /pg14-compat; \
-    for name in libldap-2.5.so.0 liblber-2.5.so.0 libicui18n.so.72 libicuuc.so.72 libicudata.so.72; do \
+    for name in libpq.so.5 libldap-2.5.so.0 liblber-2.5.so.0 libicui18n.so.72 libicuuc.so.72 libicudata.so.72; do \
       path="$(find /usr/lib -name "$name" -print -quit)"; \
       test -n "$path"; cp -L "$path" "/pg14-compat/$name"; \
     done
@@ -58,6 +58,11 @@ COPY --from=valkey /usr/local/bin/valkey-server /usr/local/bin/valkey-server
 COPY --from=pg14 /usr/lib/postgresql/14/ /usr/lib/postgresql/14/
 COPY --from=pg14 /usr/share/postgresql/14/ /usr/share/postgresql/14/
 COPY --from=pg14 /pg14-compat/ /opt/pg14-compat/
+# Fail at image build time if a PostgreSQL tool cannot load its native libraries.
+RUN set -eu; for tool in postgres initdb pg_ctl pg_isready createdb psql; do \
+      libs="$(LD_LIBRARY_PATH=/opt/pg14-compat ldd "/usr/lib/postgresql/14/bin/$tool")"; \
+      if printf '%s\n' "$libs" | grep -q 'not found'; then printf '%s\n' "$tool" "$libs" >&2; exit 1; fi; \
+    done
 COPY --chmod=755 host/postgres-start.sh /usr/local/bin/host-postgres-start
 COPY --chmod=755 host/immich-start.sh /usr/local/bin/host-immich-start
 COPY host/immich-config.json /etc/host-immich.json
