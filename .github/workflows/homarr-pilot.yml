@@ -1,0 +1,42 @@
+name: Prova catalogo Homarr
+
+on:
+  push:
+    branches: [pilot/homarr-dashboard]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Catalogo e layout per ruolo
+        run: python3 -m unittest discover -s pilots/homarr -v
+      - name: Avvio Homarr senza dati o servizi di produzione
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=homeserver-homarr-ci
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          export SECRET_ENCRYPTION_KEY
+          SECRET_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET_ENCRYPTION_KEY"
+          docker run -d --name "$name" --memory=1g --security-opt=no-new-privileges:true \
+            -p 127.0.0.1:17575:7575 -e SECRET_ENCRYPTION_KEY \
+            ghcr.io/homarr-labs/homarr:v2.15.0 >/dev/null
+          base=http://127.0.0.1:17575
+          for i in $(seq 1 50); do
+            if curl -fsS --max-time 3 "$base/api/health/live" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 5 "$base/api/health/live" >/dev/null
+          curl -fsSL --max-time 10 "$base/init" >/tmp/homarr-onboarding.html
+          grep -qi homarr /tmp/homarr-onboarding.html
+          # Never treat a successful start or onboarding screen as a real import.
+          echo 'Runtime avviato; importazione autenticata non coperta dal test.'
