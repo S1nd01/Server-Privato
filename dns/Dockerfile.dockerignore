@@ -1,0 +1,6 @@
+**
+!dns/
+!dns/Dockerfile
+!dns/entrypoint.sh
+!unbound/
+!unbound/unbound.conf

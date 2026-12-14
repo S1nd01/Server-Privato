@@ -1,0 +1,28 @@
+name: homeserver-dns-pilot
+services:
+  dns:
+    build:
+      context: .
+      dockerfile: dns/Dockerfile
+    image: homeserver-dns-pilot:local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      FTLCONF_dns_listeningMode: ALL
+      FTLCONF_dns_upstreams: "127.0.0.1#5335"
+      FTLCONF_webserver_api_password: ${DNS_PILOT_PASSWORD:?Imposta DNS_PILOT_PASSWORD nel tuo ambiente}
+    ports:
+      - "127.0.0.1:${DNS_PILOT_PORT:-15353}:53/udp"
+      - "127.0.0.1:${DNS_PILOT_PORT:-15353}:53/tcp"
+    volumes:
+      - pilot-pihole:/etc/pihole
+    healthcheck:
+      test: ["CMD-SHELL", "dig @127.0.0.1 -p 5335 localhost. A +short +time=1 +tries=1 | grep -Fxq 127.0.0.1 && dig @127.0.0.1 pi.hole. A +short +time=1 +tries=1 | grep -q ."]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 35s
+volumes:
+  pilot-pihole:
