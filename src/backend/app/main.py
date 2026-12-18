@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import access, accounts, backup, desired, login_history, stats, tailscale
+from . import access, accounts, backup, desired, homarr_bridge, login_history, stats, tailscale
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
@@ -44,6 +44,7 @@ app = FastAPI(
 app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
+app.include_router(homarr_bridge.router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -147,7 +148,7 @@ def login_with_password(body: Credentials, request: Request, response: Response)
     token = accounts.new_session(user) if user else None
     if not token:
         raise HTTPException(401, "Username o password non validi")
-    accounts.logout(request.cookies.get(accounts.COOKIE))
+    accounts.logout(request.cookies.get(accounts.COOKIE), revoke_homarr=homarr_bridge.enabled())
     response.set_cookie(accounts.COOKIE, token, max_age=accounts.SESSION_SECONDS,
                         secure=True, httponly=True, samesite="strict", path="/api")
     login()
@@ -156,7 +157,7 @@ def login_with_password(body: Credentials, request: Request, response: Response)
 
 @app.post("/api/session/logout", status_code=204)
 def logout(request: Request, response: Response):
-    accounts.logout(request.cookies.get(accounts.COOKIE))
+    accounts.logout(request.cookies.get(accounts.COOKIE), revoke_homarr=homarr_bridge.enabled())
     response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
 
 
