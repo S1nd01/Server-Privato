@@ -64,6 +64,23 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Back up and restore synthetic file using bundled Restic
+        env:
+          BACKREST_IMAGE: garethgeorge/backrest@sha256:6336dc6ec7d0daf4a2256235b1191e548d2d4d93bbd038e92fbb912822a37e5d
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$BACKREST_IMAGE"
+          docker compose -f pilots/enforcement/backrest/compose.yaml run --rm --no-deps --pull never --entrypoint /bin/sh backrest -ec '
+            export RESTIC_REPOSITORY=/repos/synthetic-ci
+            export RESTIC_PASSWORD=fixture-only-not-a-real-credential
+            /bin/restic init
+            /bin/restic backup /userdata/restore-proof.txt
+            /bin/restic check --read-data
+            /bin/restic restore latest --target /restore/verify
+            cmp /userdata/restore-proof.txt /restore/verify/userdata/restore-proof.txt
+            echo "Synthetic restore matches source byte for byte"
+          '
   scan-known-images:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
