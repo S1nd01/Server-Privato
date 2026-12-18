@@ -1,0 +1,31 @@
+name: Homarr release staging inventory
+on:
+  push:
+    branches: [feat/homarr-selected-release]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python src/scripts/check-config.py
+      - run: python -B -m unittest discover -s pilots/homarr -p 'test_*.py' -v
+      - name: Catalogo amministrativo e dati RomM
+        run: |
+          python pilots/homarr/generate.py --panel-origin https://panel.example.ts.net --audience admin >/tmp/homarr-catalog.json
+          python - <<'PY'
+          import json, pathlib
+          p=json.load(open('/tmp/homarr-catalog.json'))
+          assert p['migration_complete'] is False
+          assert p['audience']=='admin'
+          assert not any('romm' in a['name'].lower() for c in p['sections'] for a in c['apps'])
+          text=pathlib.Path('src/backend/app/backup.py').read_text()
+          assert 'romm/assets' in text and 'romm/config' in text
+          assert 'preserve_existing' in text
+          PY
