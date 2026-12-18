@@ -1,0 +1,9 @@
+# Prova di integrazione: controlli per utente in Homarr
+
+Nessuna modifica ai container, ai domini e alle API di produzione. La prova usa tre origini HTTPS locali di test e un DB SQLite effimero. Riusa i veri moduli FastAPI di sessione/autorizzazione, ma le azioni backup e restart sono fixture senza effetti reali. Il browser riproduce le [opzioni iframe predefinite Homarr v2.16.0](https://github.com/homarr-labs/homarr/blob/c2a11834bd411e8fc962be6d7a4ad6ee4f430770/packages/widgets/src/iframe/component.tsx); non avvia il server Homarr. Nessun iframe del vecchio Pannello e nessun ritorno a un'altra dashboard.
+
+I [Custom Widgets](https://homarr.dev/docs/management/custom-widgets/requests-and-security/) hanno credenziali lato server legate alla definizione e non consentono il forwarding di Cookie. Un token amministratore condiviso metterebbe a rischio i permessi esistenti. Non usarlo.
+
+Proposta per il vero collaudo: Homarr e una vista sottile dei soli controlli su origini HTTPS *distinte*, ma sullo stesso sito registrabile, con cookie FastAPI host-only, HttpOnly, Secure e SameSite=Strict invariato. Solo la vista sottile ammette l'origine esatta di Homarr tramite frame-ancestors. Il vecchio Pannello continua a vietare ogni frame. Nessun CORS permissivo, credenziale condivisa, socket Docker o sessione esposta al genitore. Mantenere il controllo Origin esatto per le scritture, oltre al controllo FastAPI esistente; se non sono disponibili due origini realmente same-site, questa strada non va in produzione. Non allentare SameSite per farla funzionare.
+
+Prima del rilascio, ripetere su Homarr vero e sul proxy effettivo con account anonimo/standard/admin, cookie di produzione e verifiche reali e non distruttive per utenti, controlli e backup. Verificare anche la visibilità dell'iframe, logout, clickjacking, login mobile, e il controllo del collegamento tramite Tailscale/DNS. Non equivale a single sign-on: il Pannello autentica comunque i suoi utenti.

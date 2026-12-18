@@ -1,0 +1,195 @@
+"""Browser proof: narrowly framed controls, original FastAPI identity, synthetic effects."""
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from playwright.sync_api import sync_playwright
+import uvicorn
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/backend"))
+from app import accounts, auth  # noqa: E402
+
+HOMARR = "homarr.homeserver.test"
+PANEL = "panel.homeserver.test"
+UNTRUSTED = "untrusted.homeserver.test"
+SANDBOX = ("allow-scripts allow-same-origin allow-forms allow-popups "
+           "allow-top-navigation-by-user-activation")
+SCRIPT = """
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-HomeServer-Request": "1"},
+    body: JSON.stringify(body),
+  };
+  return await fetch("/api/" + path, options);
+}
+const statusText = document.getElementById("status");
+document.getElementById("login").onsubmit = async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  const result = await api("session/login", data);
+  statusText.textContent = "login:" + result.status;
+};
+for (const [id, route, post] of [
+  ["services", "services", false], ["users", "users", false],
+  ["backup", "backup/trigger", true], ["control", "services/jellyfin/restart", true],
+  ["logout", "session/logout", true],
+]) {
+  document.getElementById(id).onclick = async () => {
+    const result = await api(route, post ? {} : undefined);
+    statusText.textContent = id + ":" + result.status +
+      (id === "services" && result.ok ? ":" + (await result.json()).join(",") : "");
+  };
+}
+"""
+FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
+<form id="login"><label>Utente<input name="username"></label>
+<label>Password<input type="password" name="password"></label><button>Accedi</button></form>
+<button id="services">Servizi</button><button id="users">Utenti</button>
+<button id="backup">Backup</button><button id="control">Riavvia servizio</button>
+<button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>"""
+
+def make_app(port):
+    app = FastAPI()
+    events = []
+    trusted_origin = f"https://{HOMARR}:{port}"
+    panel_origin = f"https://{PANEL}:{port}"
+
+    @app.middleware("http")
+    async def route_policy(request, call_next):
+        host = request.url.hostname
+        path = request.url.path
+        if host not in {HOMARR, PANEL, UNTRUSTED} or (host != PANEL and path != "/"):
+            return Response(status_code=404)
+        if path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
+            if request.headers.get("origin") != panel_origin:
+                return Response(status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/")
+    def shell(request: Request):
+        if request.url.hostname == PANEL:
+            return Response(status_code=404)
+        return HTMLResponse(f'<h1>Dashboard</h1><iframe title="Controlli" sandbox="{SANDBOX}" src="{panel_origin}/widget"></iframe>')
+
+    @app.get("/widget")
+    def widget():
+        return HTMLResponse(FRAME, headers={"Content-Security-Policy":
+            "default-src 'none'; script-src 'self'; connect-src 'self'; "
+            f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
+
+    @app.get("/widget.js")
+    def script():
+        return PlainTextResponse(SCRIPT, media_type="application/javascript")
+
+    @app.post("/api/session/login", dependencies=[Depends(auth.require_access)])
+    def login(payload: dict, response: Response):
+        user = accounts.verify_password(payload["username"], payload["password"])
+        if not user:
+            raise HTTPException(401)
+        response.set_cookie(accounts.COOKIE, accounts.new_session(user),
+                            secure=True, httponly=True, samesite="strict", path="/api")
+        return {"role": user["role"]}
+
+    @app.get("/api/services", dependencies=[Depends(auth.require_access)])
+    def services(req: Request):
+        user = req.state.user
+        return sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+
+    @app.get("/api/users", dependencies=[Depends(auth.require_access)])
+    def users():
+        return accounts.list_standard()
+
+    @app.post("/api/backup/trigger", dependencies=[Depends(auth.require_access)])
+    def backup():
+        events.append("synthetic backup")
+        return {}
+
+    @app.post("/api/services/jellyfin/restart", dependencies=[Depends(auth.require_access)])
+    def control():
+        events.append("synthetic restart")
+        return {}
+
+    @app.post("/api/session/logout", dependencies=[Depends(auth.require_access)])
+    def logout(req: Request, response: Response):
+        accounts.logout(req.cookies.get(accounts.COOKIE))
+        response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
+        return {}
+
+    return app, events
+
+def run(root):
+    accounts.DB = root / "accounts.sqlite3"
+    passwords = {name: secrets.token_urlsafe(24) for name in ("pilot-admin", "pilot-user")}
+    accounts.save_user("pilot-admin", passwords["pilot-admin"], admin=True)
+    accounts.save_user("pilot-user", passwords["pilot-user"], services=("jellyfin",))
+    cert, key = root / "cert.pem", root / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+                    "-subj", "/CN=panel.homeserver.test", "-keyout", str(key), "-out", str(cert)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        app, events = make_app(port)
+        server = uvicorn.Server(uvicorn.Config(app, ssl_keyfile=str(key), ssl_certfile=str(cert), log_level="error"))
+        thread = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            with sync_playwright() as pw:
+                options = {"args": ["--no-proxy-server", "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"]}
+                if os.getenv("HOMARR_TEST_CHROMIUM"):
+                    options["executable_path"] = os.environ["HOMARR_TEST_CHROMIUM"]
+                with pw.chromium.launch(**options) as browser:
+                    for username, privileged in (("pilot-user", False), ("pilot-admin", True)):
+                        context = browser.new_context(ignore_https_errors=True)
+                        page = context.new_page()
+                        home = f"https://{HOMARR}:{port}/"
+                        page.goto(home)
+                        frame = page.frame_locator('iframe[title="Controlli"]')
+                        status = frame.locator("#status")
+                        def check(button, value):
+                            frame.get_by_role("button", name=button).click()
+                            from playwright.sync_api import expect
+                            expect(status).to_have_text(value)
+                        check("Servizi", "services:401")
+                        check("Backup", "backup:401")
+                        frame.get_by_label("Utente").fill(username)
+                        frame.get_by_label("Password").fill(passwords[username])
+                        check("Accedi", "login:200")
+                        cookie = next(c for c in context.cookies() if c["name"] == accounts.COOKIE)
+                        assert cookie["domain"] == PANEL and cookie["httpOnly"] and cookie["secure"] and cookie["sameSite"] == "Strict"
+                        expected = ",".join(sorted(accounts.ASSIGNABLE)) if privileged else "jellyfin"
+                        check("Servizi", "services:200:" + expected)
+                        for button, prefix in [("Utenti", "users"), ("Backup", "backup"), ("Riavvia servizio", "control")]:
+                            check(button, prefix + (":200" if privileged else ":403"))
+                        assert page.url == home
+                        check("Esci", "logout:200")
+                        check("Servizi", "services:401")
+                        page.goto(f"https://{UNTRUSTED}:{port}/")
+                        assert not page.frame_locator("iframe").get_by_role("heading", name="Controlli").count()
+                        context.close()
+                    assert events == ["synthetic backup", "synthetic restart"]
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(tmp))
+    print("PASS: framed identity, per-user grants, admin-only synthetic operations, logout, untrusted frame blocked")

@@ -1,0 +1,18 @@
+name: Homarr embedded controls authorization proof
+on:
+  push:
+    branches: [pilot/homarr-embedded-controls]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/backend/requirements.txt playwright==1.58.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python pilots/homarr/test_embedded_controls.py
