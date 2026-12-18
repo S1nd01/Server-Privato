@@ -143,9 +143,12 @@ def current(token):
         ).fetchone()
 
 
-def logout(token):
+def logout(token, *, revoke_homarr=False):
     if token and DB.exists():
         with database() as db:
+            if revoke_homarr:
+                from .homarr_bridge import bump_generation
+                bump_generation(db, token)
             db.execute("DELETE FROM sessions WHERE digest=?", (_digest(token),))
 
 
