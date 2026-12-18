@@ -1,6 +1,7 @@
 """Browser test against real pinned Homarr and a separate, synthetic FastAPI fixture."""
 from contextlib import contextmanager
 import json
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -265,6 +266,9 @@ def browser_check(root):
                     expect(frame.locator("#status")).to_have_text(value)
 
                 check("Servizi", "services:401")
+                refresh = frame.get_by_role("button", name="Aggiorna monitoraggio")
+                refresh.click()
+                expect(frame.locator("#monitor-message")).to_contain_text("Dati non disponibili")
                 if admin:
                     check("Backup", "backup:401")
                 frame.get_by_label("Utente").fill(username)
@@ -272,6 +276,27 @@ def browser_check(root):
                 check("Accedi", "login:200")
                 expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
+                refresh.click()
+                expect(frame.get_by_text("Jellyfin: Attivo", exact=True)).to_be_visible()
+                assert ctx.request.get(PANEL_HOME + "/api/stats").status == 403
+                if admin:
+                    expect(frame.get_by_role("img", name="Grafico CPU")).to_be_visible()
+                    expect(frame.get_by_role("img", name="Grafico RAM")).to_be_visible()
+                    expect(frame.locator("#value-cpu")).to_have_text("31.5%")
+                    expect(frame.locator("#value-ram")).to_have_text("25.0%")
+                    refresh.click()
+                    expect(frame.locator("#chart-cpu polyline")).to_have_attribute("points", re.compile(r"^4,[^ ]+ 14,"))
+                    # An authorized operation proof is one-use and cannot change operation.
+                    for op, endpoint in [("stats", "/api/stats"), ("users", "/api/stats")]:
+                        issue = ctx.request.get(HOME + "/__launch/proof/" + op, headers={"Origin": PANEL_HOME})
+                        assert issue.ok
+                        proof = issue.json()["proof"]
+                        result = ctx.request.get(PANEL_HOME + endpoint, headers={"X-Pilot-Admin-Proof": proof})
+                        assert result.status == (200 if op == "stats" else 403)
+                        assert ctx.request.get(PANEL_HOME + endpoint, headers={"X-Pilot-Admin-Proof": proof}).status == 403
+                else:
+                    expect(frame.get_by_role("img", name="Grafico CPU")).to_have_count(0)
+                    expect(frame.locator("#monitor-services li")).to_have_count(1)
                 launcher_denials(ctx)
                 forged = ctx.request.post(PANEL_HOME + "/api/service-launch/complete",
                     headers={"Origin": PANEL_HOME, "Content-Type": "application/x-www-form-urlencoded"},
@@ -318,6 +343,19 @@ def browser_check(root):
                 # Same username with different effective roles cannot launch privileged destinations.
                 navigate_launch(ctx, "vaultwarden", 403)
                 navigate_launch(ctx, "jellyfin", 200)
+                for op, path in (("stats", "/api/stats"), ("users", "/api/users"),
+                                 ("backup", "/api/backup/trigger"),
+                                 ("control", "/api/services/jellyfin/restart")):
+                    method = "POST" if op in {"backup", "control"} else "GET"
+                    issue = ctx.request.get(HOME + "/__launch/proof/" + op, headers={"Origin": PANEL_HOME})
+                    if ROLE_MISMATCH[username][0]:
+                        assert issue.ok
+                        headers = {"X-Pilot-Admin-Proof": issue.json()["proof"]}
+                    else:
+                        assert issue.status == 403
+                        headers = {}
+                    headers |= {"Origin": PANEL_HOME, "X-HomeServer-Request": "1"}
+                    assert ctx.request.fetch(PANEL_HOME + path, method=method, headers=headers).status == 403
                 ctx.close()
 
             ctx = browser.new_context(ignore_https_errors=True, service_workers="block")

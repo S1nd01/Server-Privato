@@ -9,11 +9,12 @@ from threading import Lock
 from time import monotonic
 
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 SERVICES = {"jellyfin": "Jellyfin", "vaultwarden": "Vaultwarden"}
 HOMARR_COOKIE = "homarr.session-token"
 ARRIVAL_COOKIE = "pilot_service_arrival"
+ADMIN_OPS = frozenset({"users", "backup", "control", "stats"})
 COOKIE_TOKEN = re.compile(r"[A-Za-z0-9._~%=-]{16,512}")
 
 
@@ -88,6 +89,26 @@ class Launcher:
     def __post_init__(self):
         self.launches = Tickets()
         self.arrivals = Tickets()
+        self.admin_ops = Tickets()
+
+    def issue_admin_proof(self, req, op):
+        if op not in ADMIN_OPS or req.headers.get("origin") != self.panel_origin:
+            raise HTTPException(403)
+        username, admin = session_identity(req, self.trusted_host)
+        if not admin:
+            raise HTTPException(403)
+        return JSONResponse({"proof": self.admin_ops.issue((username, op))}, headers={
+            "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+            "Access-Control-Allow-Origin": self.panel_origin, "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        })
+
+    def require_admin_operation(self, req, user, op):
+        if not user or user["id"] is None or user["role"] != "admin":
+            raise HTTPException(403)
+        principal, intended_operation = self.admin_ops.take(req.headers.get("x-pilot-admin-proof"))
+        if principal != user["username"] or op != intended_operation:
+            raise HTTPException(403)
 
     def start(self, req, sid):
         if sid not in SERVICES:

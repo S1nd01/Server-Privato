@@ -1,7 +1,7 @@
-name: Homarr role-aware service launcher proof
+name: Homarr combined launcher, controls and metrics intersection
 on:
   push:
-    branches: [pilot/homarr-role-launcher]
+    branches: [pilot/homarr-combined-roles]
   workflow_dispatch:
 permissions:
   contents: read

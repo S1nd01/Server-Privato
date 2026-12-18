@@ -25,12 +25,29 @@ UNTRUSTED = "untrusted.homeserver.test"
 SANDBOX = ("allow-scripts allow-same-origin allow-forms allow-popups "
            "allow-top-navigation-by-user-activation")
 SCRIPT = """
+async function pilotAdminProof(op) {
+  const box = document.getElementById("launch-links");
+  const owner = box.dataset.origin;
+  if (!owner) return null;
+  try {
+    const reply = await fetch(owner + "/__launch/proof/" + op,
+      {credentials: "include", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer"});
+    return reply.ok ? (await reply.json()).proof : null;
+  } catch {
+    return null;
+  }
+}
 async function api(path, body) {
   const options = body === undefined ? {} : {
     method: "POST",
     headers: {"Content-Type": "application/json", "X-HomeServer-Request": "1"},
     body: JSON.stringify(body),
   };
+  const lookup = {"users": "users", "backup/trigger": "backup", "services/jellyfin/restart": "control"};
+  if (lookup[path]) {
+    const proof = await pilotAdminProof(lookup[path]);
+    if (proof) options.headers = {...options.headers, "X-Pilot-Admin-Proof": proof};
+  }
   return await fetch("/api/" + path, options);
 }
 const statusText = document.getElementById("status");
@@ -64,7 +81,7 @@ for (const [id, route, post] of [
   if (!button) continue;
   button.onclick = async () => {
     const result = await api(route, post ? {} : undefined);
-    const ids = id === "services" && result.ok ? await result.json() : [];
+    const ids = id === "services" && result.ok ? (await result.json()).map(row => row.id) : [];
     statusText.textContent = id + ":" + result.status +
       (id === "services" && result.ok ? ":" + ids.join(",") : "");
     if (id === "services" || id === "logout") renderLaunch(ids);
@@ -75,7 +92,24 @@ FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
 <button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>"""
+<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>__MONITOR__"""
+
+MONITOR = """<section aria-label="Monitoraggio">
+  <h2>Stato servizi</h2><button id="refresh-monitor" type="button">Aggiorna monitoraggio</button>
+  <p id="monitor-message" role="status"></p><ul id="monitor-services"></ul>
+  __RESOURCE_CHARTS__
+</section><script src="/metrics-widget.js" defer></script>"""
+RESOURCE_CHARTS = """<div id="monitor-resources" hidden>
+  <h2>Risorse host</h2>
+  <p>CPU: <output id="value-cpu"></output></p>
+  <svg id="chart-cpu" role="img" aria-label="Grafico CPU" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#2563eb" stroke-width="2" fill="none" />
+  </svg>
+  <p>RAM: <output id="value-ram"></output></p>
+  <svg id="chart-ram" role="img" aria-label="Grafico RAM" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#15803d" stroke-width="2" fill="none" />
+  </svg>
+</div>"""
 
 def make_app(port, homarr_port=None, enable_launcher=False):
     app = FastAPI()
@@ -113,8 +147,10 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                           '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
         return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls)
                             .replace("__LAUNCH_ORIGIN__", trusted_origin if launch else "")
-                            .replace("__VIEWER__", "true" if request.url.path.endswith("/viewer") else "false"), headers={"Content-Security-Policy":
-            "default-src 'none'; script-src 'self'; connect-src 'self'; "
+                            .replace("__VIEWER__", "true" if request.url.path.endswith("/viewer") else "false")
+                            .replace("__MONITOR__", MONITOR.replace("__RESOURCE_CHARTS__",
+                                RESOURCE_CHARTS if request.url.path == "/widget" else "")), headers={"Content-Security-Policy":
+            f"default-src 'none'; script-src 'self'; connect-src 'self' {trusted_origin if launch else ''}; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
 
     @app.get("/widget.js")
@@ -130,6 +166,17 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                             secure=True, httponly=True, samesite="strict", path="/api")
         return {"role": user["role"]}
 
+    @app.get("/metrics-widget.js")
+    def metrics_script():
+        script = Path(__file__).with_name("metrics-widget.js").read_text(encoding="utf-8")
+        return PlainTextResponse(script, media_type="application/javascript")
+
+    @app.get("/api/stats", dependencies=[Depends(auth.require_access)])
+    def stats_fixture(req: Request):
+        if launch:
+            launch.require_admin_operation(req, req.state.user, "stats")
+        return {"host": {"cpu_percent": 31.5, "mem_total": 8192, "mem_used": 2048}}
+
     @app.get("/api/services", dependencies=[Depends(auth.require_access)])
     def services(req: Request, open: str | None = None):
         user = req.state.user
@@ -137,19 +184,27 @@ def make_app(port, homarr_port=None, enable_launcher=False):
             if not launch:
                 raise HTTPException(404)
             raise HTTPException(403)
-        return sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+        allowed = sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+        return [{"id": name, "name": name.title(),
+                 "status": "running" if name == "jellyfin" else "stopped"} for name in allowed]
 
     @app.get("/api/users", dependencies=[Depends(auth.require_access)])
-    def users():
+    def users(req: Request):
+        if launch:
+            launch.require_admin_operation(req, req.state.user, "users")
         return accounts.list_standard()
 
     @app.post("/api/backup/trigger", dependencies=[Depends(auth.require_access)])
-    def backup():
+    def backup(req: Request):
+        if launch:
+            launch.require_admin_operation(req, req.state.user, "backup")
         events.append("synthetic backup")
         return {}
 
     @app.post("/api/services/jellyfin/restart", dependencies=[Depends(auth.require_access)])
-    def control():
+    def control(req: Request):
+        if launch:
+            launch.require_admin_operation(req, req.state.user, "control")
         events.append("synthetic restart")
         return {}
 
@@ -160,6 +215,12 @@ def make_app(port, homarr_port=None, enable_launcher=False):
         return {}
 
     if launch:
+        @app.get("/__launch/proof/{op}")
+        def issue_proof(req: Request, op: str):
+            if req.url.hostname != HOMARR:
+                raise HTTPException(404)
+            return launch.issue_admin_proof(req, op)
+
         @app.get("/__launch/{sid}")
         def authorize_launch(req: Request, sid: str):
             if req.url.hostname != HOMARR:
