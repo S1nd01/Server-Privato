@@ -1,7 +1,7 @@
 name: Homarr native private board and embedded controls
 on:
   push:
-    branches: [pilot/homarr-embedded-controls]
+    branches: [pilot/homarr-embedded-controls, pilot/homarr-release-gate]
   workflow_dispatch:
 permissions:
   contents: read

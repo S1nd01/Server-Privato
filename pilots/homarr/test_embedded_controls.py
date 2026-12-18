@@ -44,7 +44,9 @@ for (const [id, route, post] of [
   ["backup", "backup/trigger", true], ["control", "services/jellyfin/restart", true],
   ["logout", "session/logout", true],
 ]) {
-  document.getElementById(id).onclick = async () => {
+  const button = document.getElementById(id);
+  if (!button) continue;
+  button.onclick = async () => {
     const result = await api(route, post ? {} : undefined);
     statusText.textContent = id + ":" + result.status +
       (id === "services" && result.ok ? ":" + (await result.json()).join(",") : "");
@@ -54,8 +56,7 @@ for (const [id, route, post] of [
 FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
-<button id="services">Servizi</button><button id="users">Utenti</button>
-<button id="backup">Backup</button><button id="control">Riavvia servizio</button>
+<button id="services">Servizi</button>__ADMIN_CONTROLS__
 <button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>"""
 
 def make_app(port, homarr_port=None):
@@ -84,8 +85,11 @@ def make_app(port, homarr_port=None):
         return HTMLResponse(f'<h1>Dashboard</h1><iframe title="Controlli" sandbox="{SANDBOX}" src="{panel_origin}/widget"></iframe>')
 
     @app.get("/widget")
-    def widget():
-        return HTMLResponse(FRAME, headers={"Content-Security-Policy":
+    @app.get("/widget/viewer")
+    def widget(request: Request):
+        admin_controls = ('<button id="users">Utenti</button><button id="backup">Backup</button>'
+                          '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
+        return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls), headers={"Content-Security-Policy":
             "default-src 'none'; script-src 'self'; connect-src 'self'; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
 

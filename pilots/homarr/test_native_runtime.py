@@ -15,6 +15,7 @@ import bcrypt
 from playwright.sync_api import expect, sync_playwright
 import uvicorn
 
+from release_catalog import add_catalog
 from test_embedded_controls import HOMARR, PANEL, SANDBOX, accounts, make_app
 
 
@@ -23,6 +24,10 @@ PANEL_PORT = 17444
 HOME = f"https://{HOMARR}:{HOMARR_PORT}"
 WIDGET = f"https://{PANEL}:{PANEL_PORT}/widget"
 BOARDS = {"pilot-standard": "pilot-service-board", "pilot-admin": "pilot-admin-board"}
+
+
+def widget_url(name):
+    return WIDGET if name == BOARDS["pilot-admin"] else WIDGET + "/viewer"
 # Safe, disposable fixture only. Do not mount production appdata or reuse these credentials.
 HOMARR_PASSWORD = "Homarr-Pilot-CI-Only-773!"
 
@@ -116,7 +121,7 @@ def write_native_layout(ctx, name, permitted):
         assert not board["items"], "Refusing to overwrite an existing layout"
     else:
         assert len(board["items"]) == 1, "Fixture must already be initialized"
-    options = {"embedUrl": WIDGET, "allowScrolling": True}
+    options = {"embedUrl": widget_url(name), "allowScrolling": True}
     options |= {key: False for key in ("allowFullScreen", "allowPayment", "allowAutoPlay",
                                        "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
     placements = [
@@ -128,10 +133,13 @@ def write_native_layout(ctx, name, permitted):
         {"id": name + "-widget", "kind": "iframe", "options": options, "advancedOptions": {},
          "integrationIds": [], "layouts": placements}
     ]}
+    if name == BOARDS["pilot-admin"]:
+        content = add_catalog(board, content)
     result = ctx.request.post(HOME + "/api/trpc/board.saveBoard", data={"json": content})
     assert result.status == (200 if permitted else 404), (result.status, result.text()[:400])
     created = native_read(ctx, name, True)["items"]
-    assert len(created) == 1 and created[0]["options"]["embedUrl"] == WIDGET
+    assert len(created) == len(content["items"])
+    assert next(item for item in created if item["kind"] == "iframe")["options"]["embedUrl"] == widget_url(name)
 
 
 def homarr_login(page, username, board):
@@ -156,7 +164,7 @@ def browser_check(root):
                 native_read(anonymous, name, False)
                 page = anonymous.new_page()
                 page.goto(HOME + board_route(name))
-                expect(page.locator(f'iframe[src="{WIDGET}"]')).to_have_count(0)
+                expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
             anonymous.close()
 
             admin_setup = browser.new_context(ignore_https_errors=True, service_workers="block")
@@ -177,8 +185,21 @@ def browser_check(root):
                 homarr_login(page, username, board)
                 if not admin:
                     write_native_layout(ctx, board, False)
-                iframe = page.locator(f'iframe[src="{WIDGET}"]')
+                if admin:
+                    expect(page.get_by_text("Vaultwarden", exact=True)).to_be_visible(timeout=30000)
+                    expect(page.get_by_text("Pi-hole", exact=True)).to_be_visible()
+                    expect(page.get_by_text("Security", exact=True)).to_be_visible()
+                    expect(page.get_by_text("RomM (ROM)", exact=True)).to_have_count(0)
+                else:
+                    # An ordinary authenticated user can query all global App records
+                    # in Homarr, so none of these private catalog entries belong there.
+                    response = ctx.request.get(HOME + "/api/trpc/app.selectable")
+                    assert response.ok
+                    assert "Vaultwarden" not in response.text() and WIDGET not in response.text()
+                    expect(page.get_by_text("Vaultwarden", exact=True)).to_have_count(0)
+                iframe = page.locator(f'iframe[src^="{WIDGET}"]')
                 expect(iframe).to_be_visible(timeout=30000)
+                expect(iframe).to_have_attribute("src", widget_url(board))
                 expect(iframe).to_have_attribute("sandbox", SANDBOX)
                 frame = iframe.content_frame
                 expect(frame.get_by_role("heading", name="Controlli")).to_be_visible()
@@ -188,7 +209,8 @@ def browser_check(root):
                     expect(frame.locator("#status")).to_have_text(value)
 
                 check("Servizi", "services:401")
-                check("Backup", "backup:401")
+                if admin:
+                    check("Backup", "backup:401")
                 frame.get_by_label("Utente").fill(username)
                 frame.get_by_label("Password").fill(passwords[username])
                 check("Accedi", "login:200")
@@ -197,8 +219,10 @@ def browser_check(root):
                 for button, prefix, path in [("Utenti", "users", "users"),
                         ("Backup", "backup", "backup/trigger"),
                         ("Riavvia servizio", "control", "services/jellyfin/restart")]:
-                    check(button, prefix + (":200" if admin else ":403"))
-                    if not admin:
+                    if admin:
+                        check(button, prefix + ":200")
+                    else:
+                        expect(frame.get_by_role("button", name=button, exact=True)).to_have_count(0)
                         direct = frame.locator("body").evaluate(
                             """async (_, path) => (await fetch("/api/" + path,
                               path === "users" ? {} : {method: "POST",
@@ -212,7 +236,7 @@ def browser_check(root):
                     restricted = BOARDS["pilot-admin"]
                     native_read(ctx, restricted, False)
                     page.goto(HOME + board_route(restricted))
-                    expect(page.locator(f'iframe[src="{WIDGET}"]')).to_have_count(0)
+                    expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
                 ctx.close()
         assert events == ["synthetic backup", "synthetic restart"]
 

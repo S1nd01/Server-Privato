@@ -1,0 +1,10 @@
+# CI-only remediation experiment. Do not tag or publish as a release.
+FROM ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+# Signed existing Debian trixie/trixie-security sources only. Require exact
+# fixes reported by Trivy; no unauthenticated repositories or scanner waivers.
+RUN apt-get update \
+ && apt-cache policy libc-bin libc6 login.defs passwd \
+ && apt-get install -y --no-install-recommends \
+    'libc-bin=2.41-12+deb13u6' 'libc6=2.41-12+deb13u6' \
+    'login.defs=1:4.17.5-0+deb13u1' 'passwd=1:4.17.5-0+deb13u1' \
+ && rm -rf /var/lib/apt/lists/*
