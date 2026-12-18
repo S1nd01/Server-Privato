@@ -82,6 +82,17 @@ if (adminArea) {
       }
     };
     const parentActions = component("div", ""); where.append(parentActions); actions(parentActions, base, row.name);
+    button(parentActions, "Leggi risorse", async v => {
+      const data = await request("stats", "/api/stats");
+      if (version !== v) return;
+      parentActions.querySelector("[data-resource-summary]")?.remove();
+      const info = data.services?.[id];
+      const value = (n, unit) => Number.isFinite(n) ? n + unit : "non disponibile";
+      const box = component("p",info ? "CPU: " + value(info.cpu_percent,"%") + " · RAM: " +
+        value(Number.isFinite(info.mem_bytes) ? Math.round(info.mem_bytes / 1048576) : null," MiB") :
+        "Risorse non disponibili.");
+      box.dataset.resourceSummary = "1"; parentActions.append(box);
+    });
     for (const c of row.containers || []) {
       if (!safe.test(c.name)) continue;
       const details = component("details", "");

@@ -247,6 +247,8 @@ def assert_management(frame, admin_password):
     click("Gestione servizi")
     click("Dettagli Jellyfin")
     expect(frame.get_by_role("heading", name="Jellyfin · Attivo")).to_be_visible()
+    click("Leggi risorse")
+    expect(frame.get_by_text("CPU: 10.2% · RAM: 2 MiB", exact=True)).to_be_visible()
     click("Ferma Jellyfin")
     click("Annulla")
     expect(frame.get_by_role("heading", name="Jellyfin · Attivo")).to_be_visible()
@@ -445,6 +447,20 @@ def browser_check(root):
             expect(frame.locator("#value-cpu")).to_have_text("31.5%")
             expect(frame.locator("#value-ram")).to_have_text("25.0%")
             capture(layout_page=page, widget=frame, label="mobile")
+            frame.locator("#admin-tools summary").click()
+            frame.get_by_role("button", name="Gestione servizi", exact=True).click()
+            frame.get_by_role("button", name="Dettagli Jellyfin", exact=True).click()
+            expect(frame.get_by_role("heading", name="Jellyfin · Fermo")).to_be_visible()
+            assert frame.locator("body").evaluate(
+                "el => el.scrollWidth <= document.documentElement.clientWidth + 1"
+            )
+            frame.get_by_role("button", name="Backup e snapshot", exact=True).click()
+            expect(frame.get_by_role("heading", name="Backup e ripristino")).to_be_visible()
+            frame.get_by_role("button", name="Utenti e permessi", exact=True).click()
+            expect(frame.get_by_role("heading", name="Utenti e permessi")).to_be_visible()
+            assert frame.locator("body").evaluate(
+                "el => el.scrollWidth <= document.documentElement.clientWidth + 1"
+            )
             mobile.close()
 
             for username in ROLE_MISMATCH:
