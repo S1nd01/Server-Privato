@@ -27,7 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from docker.errors import APIError, ContainerError, NotFound
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from .auth import require_admin
@@ -542,7 +542,11 @@ class JobRequest(BaseModel):
 
 
 @router.post("/jobs", status_code=202, dependencies=[Depends(require_admin)])   # solo l'admin: init, backup, pulizia, controllo
-def create_job(req: JobRequest):
+def create_job(req: JobRequest, request: Request):
+    if getattr(request.state, "homarr_authorized", False) and (
+        req.kind == "forget" or (req.kind == "backup" and not req.preserve_existing)
+    ):
+        raise HTTPException(403, "Il pannello Homarr non può eliminare copie di backup")
     return start_job(get_client(), req.kind, preserve_existing=req.preserve_existing)
 
 
