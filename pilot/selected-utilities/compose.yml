@@ -32,8 +32,16 @@ services:
       VIKUNJA_DATABASE_TYPE: sqlite
       VIKUNJA_DATABASE_PATH: /db/vikunja.db
     volumes:
-      - tasks_db:/db
-      - tasks_files:/app/vikunja/files
+      - type: bind
+        source: ${VIKUNJA_DATA_DIR:?Prepare Vikunja private data first}/db
+        target: /db
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VIKUNJA_DATA_DIR:?Prepare Vikunja private data first}/files
+        target: /app/vikunja/files
+        bind:
+          create_host_path: false
     networks: [vikunja]
 networks:
   it_tools:
@@ -42,6 +50,3 @@ networks:
     internal: true
   vikunja:
     internal: true
-volumes:
-  tasks_db:
-  tasks_files:

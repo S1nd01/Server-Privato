@@ -27,11 +27,15 @@ jobs:
         run: |
           set -euo pipefail
           export VIKUNJA_SECRET="$(openssl rand -hex 32)" TEST_PASSWORD="$(openssl rand -hex 24)"
+          VIKUNJA_DATA_DIR=$(mktemp -d)
+          export VIKUNJA_DATA_DIR
+          chmod 0711 "$VIKUNJA_DATA_DIR"
+          sudo install -d -m 0750 -o 1000 -g 0 "$VIKUNJA_DATA_DIR/db" "$VIKUNJA_DATA_DIR/files"
           echo "::add-mask::$VIKUNJA_SECRET"
           echo "::add-mask::$TEST_PASSWORD"
           docker compose -f compose.yml config --format json | jq -e '(.services|keys) == ["excalidraw","it-tools","vikunja"] and ([.services[] | select((.ports // [] | length) != 0)] | length) == 0 and ([.networks[].internal] | all)'
           c=(docker compose -f compose.yml -f compose.loopback.yml)
-          trap '"${c[@]}" logs --no-color; "${c[@]}" down -v' EXIT
+          trap '"${c[@]}" logs --no-color; "${c[@]}" down -v; sudo rm -rf -- "$VIKUNJA_DATA_DIR"' EXIT
           "${c[@]}" up -d
           curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18094/ -o /tmp/it.html
           grep -qi 'IT Tools' /tmp/it.html

@@ -6,3 +6,12 @@ services:
     ports: ["127.0.0.1:18095:80"]
   vikunja:
     ports: ["127.0.0.1:13456:3456"]
+# Docker's internal networks do not support host loopback publish
+# on every daemon. Explicit overlay makes these independent bridges routable.
+networks:
+  it_tools:
+    internal: false
+  excalidraw:
+    internal: false
+  vikunja:
+    internal: false
