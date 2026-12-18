@@ -10,7 +10,7 @@ from threading import Lock
 
 from fastapi import HTTPException, Request
 
-from . import accounts
+from . import accounts, homarr_bridge
 
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 HASH_RE = re.compile(r"[0-9a-f]{64}")
@@ -85,6 +85,8 @@ def check_browser_write(request):
 
 
 def require_access(request: Request):
+    if homarr_bridge.enabled():
+        return homarr_bridge.authorize(request)
     path = request.url.path
     method = request.method
     if path == "/api/health":
