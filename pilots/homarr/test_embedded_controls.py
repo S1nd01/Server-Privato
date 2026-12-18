@@ -58,10 +58,10 @@ FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
 <button id="backup">Backup</button><button id="control">Riavvia servizio</button>
 <button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>"""
 
-def make_app(port):
+def make_app(port, homarr_port=None):
     app = FastAPI()
     events = []
-    trusted_origin = f"https://{HOMARR}:{port}"
+    trusted_origin = f"https://{HOMARR}:{homarr_port or port}"
     panel_origin = f"https://{PANEL}:{port}"
 
     @app.middleware("http")

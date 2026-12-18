@@ -1,0 +1,193 @@
+"""Browser test against real pinned Homarr and a separate, synthetic FastAPI fixture."""
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import quote
+
+import bcrypt
+from playwright.sync_api import expect, sync_playwright
+import uvicorn
+
+from test_embedded_controls import HOMARR, PANEL, SANDBOX, accounts, make_app
+
+
+HOMARR_PORT = 17443
+PANEL_PORT = 17444
+HOME = f"https://{HOMARR}:{HOMARR_PORT}"
+WIDGET = f"https://{PANEL}:{PANEL_PORT}/widget"
+BOARDS = {"pilot-standard": "pilot-service-board", "pilot-admin": "pilot-admin-board"}
+# Safe, disposable fixture only. Do not mount production appdata or reuse these credentials.
+HOMARR_PASSWORD = "Homarr-Pilot-CI-Only-773!"
+
+
+def seed_native_board(path):
+    if not path.is_file():
+        raise ValueError(f"Uninitialized Homarr SQLite fixture: {path}")
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        if db.execute('SELECT count(*) FROM "user"').fetchone()[0]:
+            raise ValueError("This fixture must start with an empty Homarr database")
+        pw_hash = bcrypt.hashpw(HOMARR_PASSWORD.encode(), bcrypt.gensalt(rounds=10)).decode()
+        db.execute("DELETE FROM onboarding")
+        db.execute("INSERT INTO onboarding (id, step, previous_step) VALUES ('pilot', 'finish', 'setup')")
+        for username, board in BOARDS.items():
+            db.execute(
+                'INSERT INTO "user" (id,name,provider,password,completed_manage_tour,completed_board_tour) '
+                "VALUES (?,?,'credentials',?,1,1)", (username, username, pw_hash)
+            )
+            # Shared viewer board, still private; the separate admin board has no viewer grant.
+            db.execute("INSERT INTO board (id,name,is_public) VALUES (?,?,0)", (board, board))
+            db.execute('UPDATE "user" SET home_board_id=?,mobile_home_board_id=? WHERE id=?', (board, board, username))
+            db.execute(
+                "INSERT INTO layout (id,name,board_id,column_count,role) VALUES (?, 'Base', ?, 12, 'base')",
+                (board + "-layout", board)
+            )
+            db.execute(
+                "INSERT INTO section (id,board_id,kind,x_offset,y_offset) VALUES (?,?, 'empty',0,0)",
+                (board + "-section", board)
+            )
+            options = {"embedUrl": WIDGET, "allowScrolling": True}
+            options |= {key: False for key in ("allowFullScreen", "allowPayment", "allowAutoPlay",
+                                               "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
+            db.execute("INSERT INTO item (id,board_id,kind,options) VALUES (?,?, 'iframe',?)",
+                       (board + "-widget", board, json.dumps({"json": options})))
+            db.execute(
+                "INSERT INTO item_layout (item_id,section_id,layout_id,x_offset,y_offset,width,height) "
+                "VALUES (?,?,?,0,0,12,10)", (board + "-widget", board + "-section", board + "-layout")
+            )
+        db.executemany("UPDATE board SET creator_id='pilot-admin' WHERE id=?", [(board,) for board in BOARDS.values()])
+        db.execute('INSERT INTO "group" (id,name,owner_id,position) VALUES (?,?,?,?)',
+                   ("pilot-group", "credentials-admin", "pilot-admin", 1))
+        db.execute("INSERT INTO groupPermission (group_id,permission) VALUES ('pilot-group','admin')")
+        db.execute("INSERT INTO groupMember (group_id,user_id) VALUES ('pilot-group','pilot-admin')")
+        db.execute("INSERT INTO boardUserPermission (board_id,user_id,permission) VALUES (?,?, 'view')",
+                   (BOARDS["pilot-standard"], "pilot-standard"))
+
+
+@contextmanager
+def controls(root):
+    accounts.DB = root / "accounts.sqlite3"
+    passwords = {name: secrets.token_urlsafe(24) for name in BOARDS}
+    for username, password in passwords.items():
+        accounts.save_user(username, password, admin=username == "pilot-admin", services=("jellyfin",))
+    cert, key = root / "cert.pem", root / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+                    "-subj", f"/CN={PANEL}", "-keyout", str(key), "-out", str(cert)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PANEL_PORT,
+                                           ssl_keyfile=str(key), ssl_certfile=str(cert), log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        if not server.started:
+            raise RuntimeError("Controls fixture did not start")
+        yield passwords, events
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+
+def board_route(name):
+    return "/boards/" + name
+
+
+def native_read(ctx, name, permitted):
+    url = HOME + "/api/trpc/board.getBoardByName?input=" + quote(json.dumps({"json": {"name": name}}))
+    response = ctx.request.get(url)
+    assert response.status == (200 if permitted else 404), (name, response.status, response.text()[:400])
+    if permitted:
+        assert WIDGET in response.text(), "Real board data did not contain seeded native iframe"
+    else:
+        assert WIDGET not in response.text(), "Private board data disclosed"
+
+
+def homarr_login(page, username, board):
+    target = board_route(board)
+    page.goto(HOME + "/auth/login?callbackUrl=" + quote(target, safe=""))
+    page.wait_for_function(
+        """() => { const form = document.querySelector("form");
+          return form && Object.keys(form).some(key => key.startsWith("__reactProps$")); }"""
+    )
+    page.get_by_label("Username").fill(username)
+    page.locator("#password").fill(HOMARR_PASSWORD)
+    page.locator("button[type=submit]").click()
+    page.wait_for_url(HOME + target, timeout=60000)
+
+
+def browser_check(root):
+    with controls(root) as (passwords, events), sync_playwright() as pw:
+        hosts = "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"
+        with pw.chromium.launch(args=["--no-proxy-server", hosts]) as browser:
+            anonymous = browser.new_context(ignore_https_errors=True, service_workers="block")
+            for name in BOARDS.values():
+                native_read(anonymous, name, False)
+                page = anonymous.new_page()
+                page.goto(HOME + board_route(name))
+                expect(page.locator(f'iframe[src="{WIDGET}"]')).to_have_count(0)
+            anonymous.close()
+
+            for username, board in BOARDS.items():
+                admin = username == "pilot-admin"
+                ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+                page = ctx.new_page()
+                homarr_login(page, username, board)
+                native_read(ctx, board, True)
+                iframe = page.locator(f'iframe[src="{WIDGET}"]')
+                expect(iframe).to_be_visible(timeout=30000)
+                expect(iframe).to_have_attribute("sandbox", SANDBOX)
+                frame = iframe.content_frame
+                expect(frame.get_by_role("heading", name="Controlli")).to_be_visible()
+
+                def check(button, value):
+                    frame.get_by_role("button", name=button, exact=True).click()
+                    expect(frame.locator("#status")).to_have_text(value)
+
+                check("Servizi", "services:401")
+                check("Backup", "backup:401")
+                frame.get_by_label("Utente").fill(username)
+                frame.get_by_label("Password").fill(passwords[username])
+                check("Accedi", "login:200")
+                expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
+                check("Servizi", "services:200:" + expected)
+                for button, prefix, path in [("Utenti", "users", "users"),
+                        ("Backup", "backup", "backup/trigger"),
+                        ("Riavvia servizio", "control", "services/jellyfin/restart")]:
+                    check(button, prefix + (":200" if admin else ":403"))
+                    if not admin:
+                        direct = frame.locator("body").evaluate(
+                            """async (_, path) => (await fetch("/api/" + path,
+                              path === "users" ? {} : {method: "POST",
+                              headers: {"X-HomeServer-Request": "1"}})).status""", path
+                        )
+                        assert direct == 403
+                assert page.url == HOME + board_route(board)
+                check("Esci", "logout:200")
+                check("Servizi", "services:401")
+                if not admin:
+                    restricted = BOARDS["pilot-admin"]
+                    native_read(ctx, restricted, False)
+                    page.goto(HOME + board_route(restricted))
+                    expect(page.locator(f'iframe[src="{WIDGET}"]')).to_have_count(0)
+                ctx.close()
+        assert events == ["synthetic backup", "synthetic restart"]
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "seed":
+        seed_native_board(Path(sys.argv[2]))
+    else:
+        with tempfile.TemporaryDirectory() as work:
+            browser_check(Path(work))
+        print("PASS: real Homarr native iframe, private board permissions and FastAPI role enforcement")

@@ -1,0 +1,88 @@
+name: Homarr native private board and embedded controls
+on:
+  push:
+    branches: [pilot/homarr-embedded-controls]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/backend/requirements.txt playwright==1.58.0 bcrypt==5.0.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Run real Homarr with disposable private pilot boards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx-light
+          fi
+          name=homarr-embedded-ci
+          fixture=$(mktemp -d)
+          cleanup() {
+            code=$?
+            if [[ "$code" != 0 ]]; then
+              docker logs --tail 60 "$name" 2>&1 || true
+              if [[ -f "$fixture/error.log" ]]; then sudo tail -30 "$fixture/error.log"; fi
+            fi
+            sudo nginx -p "$fixture/" -c "$fixture/nginx.conf" -s quit 2>/dev/null || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            rm -rf "$fixture"
+            exit "$code"
+          }
+          trap cleanup EXIT
+          export SECRET_ENCRYPTION_KEY
+          SECRET_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET_ENCRYPTION_KEY"
+          mkdir "$fixture/appdata"
+          docker run -d --name "$name" --memory=1g --security-opt=no-new-privileges:true \
+            -p 127.0.0.1:17575:7575 -e SECRET_ENCRYPTION_KEY -e AUTH_PROVIDERS=credentials \
+            -e PUID="$(id -u)" -e PGID="$(id -g)" \
+            -v "$fixture/appdata:/appdata" ghcr.io/homarr-labs/homarr:v2.16.0
+          wait_for_homarr() {
+            for _ in $(seq 1 60); do
+              if curl -fsS --max-time 2 http://127.0.0.1:17575/api/health/live >/dev/null 2>&1; then return; fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_homarr
+          docker stop "$name"
+          python pilots/homarr/test_native_runtime.py seed "$fixture/appdata/db/db.sqlite"
+          docker start "$name"
+          wait_for_homarr
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=homarr.homeserver.test \
+            -keyout "$fixture/key.pem" -out "$fixture/cert.pem" 2>/dev/null
+          echo '127.0.0.1 homarr.homeserver.test panel.homeserver.test' | sudo tee -a /etc/hosts >/dev/null
+          cat >"$fixture/nginx.conf" <<EOF
+          pid $fixture/nginx.pid;
+          error_log $fixture/error.log;
+          events {}
+          http {
+            access_log off;
+            server {
+              listen 127.0.0.1:17443 ssl;
+              server_name homarr.homeserver.test;
+              ssl_certificate $fixture/cert.pem;
+              ssl_certificate_key $fixture/key.pem;
+              location / {
+                proxy_pass http://127.0.0.1:17575;
+                proxy_set_header Host \$http_host;
+                proxy_set_header X-Forwarded-Host \$http_host;
+                proxy_set_header X-Forwarded-Proto https;
+                proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+              }
+            }
+          }
+          EOF
+          sudo nginx -p "$fixture/" -c "$fixture/nginx.conf"
+          python pilots/homarr/test_native_runtime.py
