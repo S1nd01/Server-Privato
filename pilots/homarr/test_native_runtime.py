@@ -1,6 +1,8 @@
 """Browser test against real pinned Homarr and a separate, synthetic FastAPI fixture."""
 from contextlib import contextmanager
 import json
+import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -11,14 +13,17 @@ import threading
 import time
 from urllib.parse import quote
 
+from identity_bindings import Bindings
+
 import bcrypt
 from playwright.sync_api import expect, sync_playwright
 import uvicorn
 
-from release_catalog import add_catalog
+from launcher_fixture import SERVICES
 from test_embedded_controls import HOMARR, PANEL, SANDBOX, accounts, make_app
 
 
+ROLE_MISMATCH = {"pilot-homarr-admin": (True, False), "pilot-panel-admin": (False, True)}
 HOMARR_PORT = 17443
 PANEL_PORT = 17444
 HOME = f"https://{HOMARR}:{HOMARR_PORT}"
@@ -66,19 +71,36 @@ def seed_native_board(path):
         db.execute("INSERT INTO groupMember (group_id,user_id) VALUES ('pilot-group','pilot-admin')")
         db.execute("INSERT INTO boardUserPermission (board_id,user_id,permission) VALUES (?,?, 'view')",
                    (BOARDS["pilot-standard"], "pilot-standard"))
+        for username, (homarr_admin, _) in ROLE_MISMATCH.items():
+            db.execute(
+                'INSERT INTO "user" (id,name,provider,password,completed_manage_tour,completed_board_tour) '
+                "VALUES (?,?,'credentials',?,1,1)", (username, username, pw_hash)
+            )
+            db.execute("INSERT INTO boardUserPermission (board_id,user_id,permission) VALUES (?,?, 'view')",
+                       (BOARDS["pilot-standard"], username))
+            if homarr_admin:
+                db.execute("INSERT INTO groupMember (group_id,user_id) VALUES ('pilot-group',?)", (username,))
 
 
 @contextmanager
 def controls(root):
     accounts.DB = root / "accounts.sqlite3"
-    passwords = {name: secrets.token_urlsafe(24) for name in BOARDS}
+    passwords = {name: secrets.token_urlsafe(24) for name in (*BOARDS, *ROLE_MISMATCH)}
     accounts.save_user("pilot-admin", passwords["pilot-admin"], admin=True)
     accounts.save_user("pilot-standard", passwords["pilot-standard"], services=("jellyfin",))
+    for username, (_, panel_admin) in ROLE_MISMATCH.items():
+        accounts.save_user(username, passwords[username], admin=panel_admin, services=("jellyfin",))
     cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
                     "-subj", f"/CN={PANEL}", "-keyout", str(key), "-out", str(cert)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT)
+    bindings = Bindings(accounts)
+    for name in passwords:
+        with accounts.database() as db:
+            backend_id = db.execute("SELECT id FROM users WHERE username=?", (name,)).fetchone()["id"]
+        # Explicit test provisioning only; the resolver never compares usernames.
+        bindings.provision(name, backend_id)
+    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT, enable_launcher=True, bindings=bindings)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PANEL_PORT,
                                            ssl_keyfile=str(key), ssl_certfile=str(cert), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -126,15 +148,13 @@ def write_native_layout(ctx, name, permitted):
                                        "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
     placements = [
         {"layoutId": layout["id"], "sectionId": section["id"], "xOffset": 0, "yOffset": 0,
-         "width": layout["columnCount"], "height": 10}
+         "width": layout["columnCount"], "height": 6 if layout["columnCount"] >= 12 else 10}
         for layout in board["layouts"]
     ]
     content = {"id": board["id"], "sections": [section], "items": [
         {"id": name + "-widget", "kind": "iframe", "options": options, "advancedOptions": {},
          "integrationIds": [], "layouts": placements}
     ]}
-    if name == BOARDS["pilot-admin"]:
-        content = add_catalog(board, content)
     result = ctx.request.post(HOME + "/api/trpc/board.saveBoard", data={"json": content})
     assert result.status == (200 if permitted else 404), (result.status, result.text()[:400])
     created = native_read(ctx, name, True)["items"]
@@ -155,6 +175,75 @@ def homarr_login(page, username, board):
     page.wait_for_url(HOME + target, timeout=60000)
 
 
+PANEL_HOME = f"https://{PANEL}:{PANEL_PORT}"
+
+
+def launcher_denials(ctx, anon=False):
+    for path in ("/api/services?open=jellyfin", "/api/fixture-service/jellyfin"):
+        response = ctx.request.get(PANEL_HOME + path, max_redirects=0)
+        assert response.status == (401 if anon else 403), (response.status, path)
+
+
+def panel_login_api(ctx, username, password):
+    response = ctx.request.post(PANEL_HOME + "/api/session/login",
+        headers={"Origin": PANEL_HOME, "X-HomeServer-Request": "1"},
+        data={"username": username, "password": password})
+    assert response.ok
+
+
+def launch_as_browser(ctx, frame, text, expected):
+    with ctx.expect_page() as popup_info:
+        frame.get_by_role("link", name="Apri " + text, exact=True).click()
+    popup = popup_info.value
+    expect(popup.get_by_text(expected, exact=True)).to_be_visible(timeout=15000)
+    assert popup.url.startswith(PANEL_HOME + "/api/fixture-service/") and "?" not in popup.url
+    assert popup.reload().status == 403  # final URL is not reusable
+    popup.close()
+
+
+def navigate_launch(ctx, sid, expected):
+    page = ctx.new_page()
+    # Either the Homarr-side gate rejects the link immediately, or the real
+    # browser submits the token contained in the one-use handoff form.
+    with page.expect_response(lambda r: (
+        r.url.startswith(PANEL_HOME + "/api/fixture-service/") or
+        (r.url == PANEL_HOME + "/api/service-launch/complete" and r.status != 303) or
+        (r.url == HOME + "/__launch/" + sid and r.status != 200)
+    ), timeout=15000) as receipt:
+        page.goto(HOME + "/__launch/" + sid)
+    response = receipt.value
+    assert response.status == expected, (response.status, sid, response.url)
+    assert "?" not in response.url
+    page.close()
+
+
+def capture(layout_page, widget, label):
+    for text in ("Streaming", "Foto", "Downloader", "Utility", "Sicurezza", "Altro"):
+        expect(widget.get_by_role("heading", name=text, exact=True)).to_be_visible(timeout=30000)
+    expect(widget.locator("#login")).to_be_hidden()
+    assert widget.locator("#admin-tools").evaluate("el => !el.open")
+    expect(widget.locator("#launch-links a")).to_have_count(len(SERVICES))
+    assert widget.locator(".category").nth(4).get_by_role("link").evaluate_all(
+        'links => links.map(el => el.getAttribute("aria-label"))'
+    ) == ["Apri Vaultwarden", "Apri Pi-hole"]
+    assert widget.locator(".tiles").first.evaluate(
+        "el => getComputedStyle(el).gridTemplateColumns.split(' ').length"
+    ) == 2
+    if label == "desktop":
+        assert widget.locator("#launch-links a").evaluate_all(
+            "links => links.filter(el => el.getBoundingClientRect().bottom <= 580).length"
+        ) >= 12
+    assert layout_page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert widget.locator("body").evaluate(
+        "el => el.scrollWidth <= el.ownerDocument.documentElement.clientWidth + 1"
+    )
+    screenshots = os.environ.get("HOMARR_VISUAL_ARTIFACTS")
+    if screenshots:
+        target = Path(screenshots)
+        target.mkdir(parents=True, exist_ok=True)
+        layout_page.screenshot(path=str(target / (label + ".png")), full_page=True)
+
+
 def browser_check(root):
     with controls(root) as (passwords, events), sync_playwright() as pw:
         hosts = "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"
@@ -165,6 +254,8 @@ def browser_check(root):
                 page = anonymous.new_page()
                 page.goto(HOME + board_route(name))
                 expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
+            assert anonymous.request.get(HOME + "/__launch/jellyfin", max_redirects=0).status == 401
+            launcher_denials(anonymous, anon=True)
             anonymous.close()
 
             admin_setup = browser.new_context(ignore_https_errors=True, service_workers="block")
@@ -180,17 +271,13 @@ def browser_check(root):
 
             for username, board in BOARDS.items():
                 admin = username == "pilot-admin"
-                ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+                ctx = browser.new_context(ignore_https_errors=True, service_workers="block",
+                                          color_scheme="dark", viewport={"width": 1440, "height": 1000})
                 page = ctx.new_page()
                 homarr_login(page, username, board)
                 if not admin:
                     write_native_layout(ctx, board, False)
-                if admin:
-                    expect(page.get_by_text("Vaultwarden", exact=True)).to_be_visible(timeout=30000)
-                    expect(page.get_by_text("Pi-hole", exact=True)).to_be_visible()
-                    expect(page.get_by_text("Security", exact=True)).to_be_visible()
-                    expect(page.get_by_text("RomM (ROM)", exact=True)).to_have_count(0)
-                else:
+                if not admin:
                     # An ordinary authenticated user can query all global App records
                     # in Homarr, so none of these private catalog entries belong there.
                     response = ctx.request.get(HOME + "/api/trpc/app.selectable")
@@ -209,13 +296,55 @@ def browser_check(root):
                     expect(frame.locator("#status")).to_have_text(value)
 
                 check("Servizi", "services:401")
+                refresh = frame.get_by_role("button", name="Aggiorna monitoraggio")
+                refresh.click()
+                expect(frame.locator("#monitor-message")).to_contain_text("Dati non disponibili")
                 if admin:
                     check("Backup", "backup:401")
                 frame.get_by_label("Utente").fill(username)
                 frame.get_by_label("Password").fill(passwords[username])
                 check("Accedi", "login:200")
-                expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
+                expect(frame.locator("#login")).to_be_hidden()
+                frame.locator("#admin-tools summary").click()
+                expected = ",".join(sorted(SERVICES)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
+                refresh.click()
+                expect(frame.get_by_text("Jellyfin: Attivo", exact=True)).to_be_visible()
+                assert ctx.request.get(PANEL_HOME + "/api/stats").status == 403
+                if admin:
+                    expect(frame.get_by_role("img", name="Grafico CPU")).to_be_visible()
+                    expect(frame.get_by_role("img", name="Grafico RAM")).to_be_visible()
+                    expect(frame.locator("#value-cpu")).to_have_text("31.5%")
+                    expect(frame.locator("#value-ram")).to_have_text("25.0%")
+                    refresh.click()
+                    expect(frame.locator("#chart-cpu polyline")).to_have_attribute("points", re.compile(r"^4,[^ ]+ 14,"))
+                    # An authorized operation proof is one-use and cannot change operation.
+                    for op, endpoint in [("stats", "/api/stats"), ("users", "/api/stats")]:
+                        issue = ctx.request.get(HOME + "/__launch/proof/" + op, headers={"Origin": PANEL_HOME})
+                        assert issue.ok
+                        proof = issue.json()["proof"]
+                        result = ctx.request.get(PANEL_HOME + endpoint, headers={"X-Pilot-Admin-Proof": proof})
+                        assert result.status == (200 if op == "stats" else 403)
+                        assert ctx.request.get(PANEL_HOME + endpoint, headers={"X-Pilot-Admin-Proof": proof}).status == 403
+                else:
+                    expect(frame.get_by_role("img", name="Grafico CPU")).to_have_count(0)
+                    expect(frame.locator("#monitor-services li")).to_have_count(1)
+                launcher_denials(ctx)
+                forged = ctx.request.post(PANEL_HOME + "/api/service-launch/complete",
+                    headers={"Origin": PANEL_HOME, "Content-Type": "application/x-www-form-urlencoded"},
+                    data="service=jellyfin&ticket=not-allowed")
+                assert forged.status == 403
+                for cookie in ctx.cookies():
+                    if cookie["name"] == accounts.COOKIE:
+                        assert cookie["domain"] == PANEL and cookie["httpOnly"] and cookie["sameSite"] == "Strict"
+                    if cookie["name"] == "homarr.session-token":
+                        assert cookie["domain"] == HOMARR and cookie["httpOnly"]
+                launch_as_browser(ctx, frame, "Jellyfin", "SYNTHETIC LAUNCH: Jellyfin")
+                if admin:
+                    launch_as_browser(ctx, frame, "Vaultwarden", "SYNTHETIC LAUNCH: Vaultwarden")
+                else:
+                    expect(frame.get_by_role("link", name="Apri Vaultwarden")).to_have_count(0)
+                    assert ctx.request.get(HOME + "/__launch/vaultwarden", max_redirects=0).status == 403
                 for button, prefix, path in [("Utenti", "users", "users"),
                         ("Backup", "backup", "backup/trigger"),
                         ("Riavvia servizio", "control", "services/jellyfin/restart")]:
@@ -229,6 +358,10 @@ def browser_check(root):
                               headers: {"X-HomeServer-Request": "1"}})).status""", path
                         )
                         assert direct == 403
+                if admin:
+                    frame.locator("#admin-tools summary").click()
+                    capture(layout_page=page, widget=frame, label="desktop")
+                    frame.locator("#admin-tools summary").click()
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
                 check("Servizi", "services:401")
@@ -238,6 +371,104 @@ def browser_check(root):
                     page.goto(HOME + board_route(restricted))
                     expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
                 ctx.close()
+
+            mobile = browser.new_context(ignore_https_errors=True, service_workers="block", color_scheme="dark",
+                                         viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            page = mobile.new_page()
+            homarr_login(page, "pilot-admin", BOARDS["pilot-admin"])
+            frame = page.locator(f'iframe[src^="{WIDGET}"]').content_frame
+            frame.get_by_label("Utente").fill("pilot-admin")
+            frame.get_by_label("Password").fill(passwords["pilot-admin"])
+            frame.get_by_role("button", name="Accedi", exact=True).click()
+            expect(frame.locator("#status")).to_have_text("login:200")
+            frame.get_by_role("button", name="Aggiorna monitoraggio").click()
+            expect(frame.locator("#value-cpu")).to_have_text("31.5%")
+            expect(frame.locator("#value-ram")).to_have_text("25.0%")
+            capture(layout_page=page, widget=frame, label="mobile")
+            mobile.close()
+
+            for username in ROLE_MISMATCH:
+                ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+                homarr_login(ctx.new_page(), username, BOARDS["pilot-standard"])
+                panel_login_api(ctx, username, passwords[username])
+                # Same username with different effective roles cannot launch privileged destinations.
+                navigate_launch(ctx, "vaultwarden", 403)
+                navigate_launch(ctx, "jellyfin", 200)
+                list_proof = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+                assert list_proof.ok
+                enumerated = ctx.request.get(PANEL_HOME + "/api/services",
+                    headers={"X-Pilot-Admin-Proof": list_proof.json()["proof"]})
+                assert enumerated.ok and [entry["id"] for entry in enumerated.json()] == ["jellyfin"]
+                for op, path in (("stats", "/api/stats"), ("users", "/api/users"),
+                                 ("backup", "/api/backup/trigger"),
+                                 ("control", "/api/services/jellyfin/restart")):
+                    method = "POST" if op in {"backup", "control"} else "GET"
+                    issue = ctx.request.get(HOME + "/__launch/proof/" + op, headers={"Origin": PANEL_HOME})
+                    if ROLE_MISMATCH[username][0]:
+                        assert issue.ok
+                        headers = {"X-Pilot-Admin-Proof": issue.json()["proof"]}
+                    else:
+                        assert issue.status == 403
+                        headers = {}
+                    headers |= {"Origin": PANEL_HOME, "X-HomeServer-Request": "1"}
+                    assert ctx.request.fetch(PANEL_HOME + path, method=method, headers=headers).status == 403
+                ctx.close()
+
+            ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+            homarr_login(ctx.new_page(), "pilot-standard", BOARDS["pilot-standard"])
+            # Authenticated Homarr alone does not grant panel service access.
+            navigate_launch(ctx, "jellyfin", 401)
+            panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
+            navigate_launch(ctx, "jellyfin", 403)
+            # Same immutable binding survives a legitimate backend rename.
+            with accounts.database() as db:
+                row = db.execute("SELECT id FROM users WHERE username='pilot-standard'").fetchone()
+                original_id = row["id"]
+                db.execute("UPDATE users SET username='panel-renamed' WHERE id=?", (original_id,))
+            panel_login_api(ctx, "panel-renamed", passwords["pilot-standard"])
+            navigate_launch(ctx, "jellyfin", 200)
+
+            # Panel revocation kills outstanding proofs, even after re-login.
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            headers = {"X-Pilot-Admin-Proof": issue.json()["proof"]}
+            logout = ctx.request.post(PANEL_HOME + "/api/session/logout",
+                headers={"Origin": PANEL_HOME, "X-HomeServer-Request": "1"}, data={})
+            assert logout.ok
+            panel_login_api(ctx, "panel-renamed", passwords["pilot-standard"])
+            assert ctx.request.get(PANEL_HOME + "/api/services", headers=headers).status == 403
+
+            # Homarr's own DB-backed logout session must also be revalidated at consumption.
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            csrf = ctx.request.get(HOME + "/api/auth/csrf").json()["csrfToken"]
+            logged_out = ctx.request.post(HOME + "/api/auth/signout",
+                form={"csrfToken": csrf, "callbackUrl": HOME + "/"}, max_redirects=0)
+            assert logged_out.status in (200, 302, 303)
+            revoked = ctx.request.get(PANEL_HOME + "/api/services",
+                headers={"X-Pilot-Admin-Proof": issue.json()["proof"]})
+            assert revoked.status in (401, 403)
+
+            # Delete and recreate with both the original username and exact numeric ID.
+            homarr_login(ctx.new_page(), "pilot-standard", BOARDS["pilot-standard"])
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            with accounts.database() as db:
+                old_hash = db.execute("SELECT password FROM users WHERE id=?", (original_id,)).fetchone()["password"]
+                db.execute("DELETE FROM users WHERE id=?", (original_id,))
+                db.execute("""INSERT INTO users (id, username, password, role)
+                              VALUES (?, 'pilot-standard', ?, 'standard')""", (original_id, old_hash))
+                db.execute("INSERT INTO grants VALUES (?, 'jellyfin')", (original_id,))
+                assert db.execute("SELECT 1 FROM pilot_subjects WHERE user_id=?", (original_id,)).fetchone() is None
+            panel_login_api(ctx, "pilot-standard", passwords["pilot-standard"])
+            denied = ctx.request.get(PANEL_HOME + "/api/services",
+                headers={"X-Pilot-Admin-Proof": issue.json()["proof"]})
+            assert denied.status == 403
+            assert ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME}).status == 403
+            assert ctx.request.get(HOME + "/__launch/not-an-upstream?url=https%3A%2F%2Fexample.invalid",
+                                   max_redirects=0).status == 404
+            assert ctx.request.get(HOME + "/api/auth/register", max_redirects=0).status == 404
+            ctx.close()
         assert events == ["synthetic backup", "synthetic restart"]
 
 
@@ -248,3 +479,4 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as work:
             browser_check(Path(work))
         print("PASS: real Homarr native iframe, private board permissions and FastAPI role enforcement")
+

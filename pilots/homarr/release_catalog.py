@@ -7,11 +7,11 @@ from generate import catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 GROUPS = (
-    ("Security", ("vaultwarden", "pihole")),
     ("Streaming", ("jellyfin", "plex", "seerr", "maintainerr")),
     ("Foto", ("immich", "immich-ml")),
     ("Downloader", ("download",)),
     ("Utility", ("scambio", "syncthing", "compressione", "convertx")),
+    ("Sicurezza", ("vaultwarden", "pihole")),
     ("Altro", ("uptime-kuma", "beszel", "ntfy", "telegram", "portainer", "manutenzione", "tailscale")),
 )
 
@@ -30,7 +30,7 @@ def add_catalog(board, content):
     canvas = board["sections"][0]["id"]
     y = {layout["layoutId"]: layout["yOffset"] + layout["height"]
          for layout in content["items"][0]["layouts"]}
-    for title, sids in GROUPS:
+    for index, (title, sids) in enumerate(GROUPS):
         section_id = uuid4().hex
         section = {"id": section_id, "kind": "container",
                    "options": {"title": title, "showLabel": True, "collapsible": True}, "layouts": []}
@@ -38,14 +38,17 @@ def add_catalog(board, content):
                 "options": {"content": "<ul>" + "".join(
                     "<li><p>" + escape(services[sid]["name"]) + "</p></li>" for sid in sids
                 ) + "</ul>", "showToolbar": False, "allowReadOnlyCheck": False}, "layouts": []}
-        rows = max(3, len(sids))
+        rows = 8
         for layout in board["layouts"]:
             ident, cols = layout["id"], layout["columnCount"]
-            section["layouts"].append({"layoutId": ident, "parentSectionId": canvas, "xOffset": 0,
-                                       "yOffset": y[ident], "width": cols, "height": rows})
+            per_row = 3 if cols >= 12 else 1
+            width = cols // per_row
+            section["layouts"].append({"layoutId": ident, "parentSectionId": canvas,
+                                       "xOffset": index % per_row * width,
+                                       "yOffset": y[ident] + (index // per_row) * rows,
+                                       "width": width, "height": rows})
             item["layouts"].append({"layoutId": ident, "sectionId": section_id, "xOffset": 0,
-                                    "yOffset": 0, "width": cols, "height": rows})
-            y[ident] += rows
+                                    "yOffset": 0, "width": width, "height": rows})
         content["sections"].append(section)
         content["items"].append(item)
     return content
