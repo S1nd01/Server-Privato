@@ -18,7 +18,10 @@ replace("Dockerfile", 'ENTRYPOINT ["/app/entrypoint.sh"]', """RUN mkdir -p /appd
 USER 10001:10001
 ENTRYPOINT ["/app/entrypoint.sh"]""")
 replace("apps/websocket/src/main.ts", "  port: 3001,", '  port: 3001,\n  host: "127.0.0.1",')
-replace("scripts/run.sh", "export HOSTNAME=0.0.0.0", "export HOSTNAME=127.0.0.1")
+# Next's locale middleware normalizes 127.0.0.1 to localhost; use the same
+# symbolic loopback host at the listener to avoid an HTTPS self-proxy.
+replace("scripts/run.sh", "export HOSTNAME=0.0.0.0", "export HOSTNAME=localhost")
+replace("scripts/run.sh", "--max-semi-space-size=4 ", "--dns-result-order=ipv4first --max-semi-space-size=4 ")
 replace("scripts/run.sh", "--protected-mode yes &", "--protected-mode yes --bind 127.0.0.1 &")
 replace("scripts/run.sh", "export AUTH_SECRET=$(openssl rand -base64 32)", """if [ -z "${AUTH_SECRET:-}" ]; then
     AUTH_SECRET=$(openssl rand -base64 32) || exit 1
