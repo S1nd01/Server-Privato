@@ -45,22 +45,14 @@ def seed_native_board(path):
             # Shared viewer board, still private; the separate admin board has no viewer grant.
             db.execute("INSERT INTO board (id,name,is_public) VALUES (?,?,0)", (board, board))
             db.execute('UPDATE "user" SET home_board_id=?,mobile_home_board_id=? WHERE id=?', (board, board, username))
-            db.execute(
-                "INSERT INTO layout (id,name,board_id,column_count,role) VALUES (?, 'Base', ?, 12, 'base')",
-                (board + "-layout", board)
+            db.executemany(
+                "INSERT INTO layout (id,name,board_id,column_count,breakpoint,role) VALUES (?,?,?,?,?,?)",
+                [(board + "-layout", "Base", board, 12, 768, "base"),
+                 (board + "-mobile", "Mobile", board, 3, 0, "mobile")]
             )
             db.execute(
                 "INSERT INTO section (id,board_id,kind,x_offset,y_offset) VALUES (?,?, 'empty',0,0)",
                 (board + "-section", board)
-            )
-            options = {"embedUrl": WIDGET, "allowScrolling": True}
-            options |= {key: False for key in ("allowFullScreen", "allowPayment", "allowAutoPlay",
-                                               "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
-            db.execute("INSERT INTO item (id,board_id,kind,options) VALUES (?,?, 'iframe',?)",
-                       (board + "-widget", board, json.dumps({"json": options})))
-            db.execute(
-                "INSERT INTO item_layout (item_id,section_id,layout_id,x_offset,y_offset,width,height) "
-                "VALUES (?,?,?,0,0,12,10)", (board + "-widget", board + "-section", board + "-layout")
             )
         db.executemany("UPDATE board SET creator_id='pilot-admin' WHERE id=?", [(board,) for board in BOARDS.values()])
         db.execute('INSERT INTO "group" (id,name,owner_id,position) VALUES (?,?,?,?)',
@@ -107,10 +99,39 @@ def native_read(ctx, name, permitted):
     url = HOME + "/api/trpc/board.getBoardByName?input=" + quote(json.dumps({"json": {"name": name}}))
     response = ctx.request.get(url)
     assert response.status == (200 if permitted else 404), (name, response.status, response.text()[:400])
-    if permitted:
-        assert WIDGET in response.text(), "Real board data did not contain seeded native iframe"
-    else:
+    if not permitted:
         assert WIDGET not in response.text(), "Private board data disclosed"
+        return None
+    data = response.json()["result"]["data"]["json"]
+    assert data["isPublic"] is False
+    return data
+
+
+def write_native_layout(ctx, name, permitted):
+    board = native_read(ctx, name, True)
+    assert board["id"] == name and len(board["sections"]) == 1
+    section = board["sections"][0]
+    assert section["kind"] == "empty" and section["id"] == name + "-section"
+    if permitted:
+        assert not board["items"], "Refusing to overwrite an existing layout"
+    else:
+        assert len(board["items"]) == 1, "Fixture must already be initialized"
+    options = {"embedUrl": WIDGET, "allowScrolling": True}
+    options |= {key: False for key in ("allowFullScreen", "allowPayment", "allowAutoPlay",
+                                       "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
+    placements = [
+        {"layoutId": layout["id"], "sectionId": section["id"], "xOffset": 0, "yOffset": 0,
+         "width": layout["columnCount"], "height": 10}
+        for layout in board["layouts"]
+    ]
+    content = {"id": board["id"], "sections": [section], "items": [
+        {"id": name + "-widget", "kind": "iframe", "options": options, "advancedOptions": {},
+         "integrationIds": [], "layouts": placements}
+    ]}
+    result = ctx.request.post(HOME + "/api/trpc/board.saveBoard", data={"json": content})
+    assert result.status == (200 if permitted else 404), (result.status, result.text()[:400])
+    created = native_read(ctx, name, True)["items"]
+    assert len(created) == 1 and created[0]["options"]["embedUrl"] == WIDGET
 
 
 def homarr_login(page, username, board):
@@ -138,12 +159,19 @@ def browser_check(root):
                 expect(page.locator(f'iframe[src="{WIDGET}"]')).to_have_count(0)
             anonymous.close()
 
+            admin_setup = browser.new_context(ignore_https_errors=True, service_workers="block")
+            homarr_login(admin_setup.new_page(), "pilot-admin", BOARDS["pilot-admin"])
+            for name in BOARDS.values():
+                write_native_layout(admin_setup, name, True)
+            admin_setup.close()
+
             for username, board in BOARDS.items():
                 admin = username == "pilot-admin"
                 ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
                 page = ctx.new_page()
                 homarr_login(page, username, board)
-                native_read(ctx, board, True)
+                if not admin:
+                    write_native_layout(ctx, board, False)
                 iframe = page.locator(f'iframe[src="{WIDGET}"]')
                 expect(iframe).to_be_visible(timeout=30000)
                 expect(iframe).to_have_attribute("sandbox", SANDBOX)

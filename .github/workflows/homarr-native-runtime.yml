@@ -47,7 +47,7 @@ jobs:
           docker run -d --name "$name" --memory=1g --security-opt=no-new-privileges:true \
             -p 127.0.0.1:17575:7575 -e SECRET_ENCRYPTION_KEY -e AUTH_PROVIDERS=credentials \
             -e PUID="$(id -u)" -e PGID="$(id -g)" \
-            -v "$fixture/appdata:/appdata" ghcr.io/homarr-labs/homarr:v2.16.0
+            -v "$fixture/appdata:/appdata" ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
           wait_for_homarr() {
             for _ in $(seq 1 60); do
               if curl -fsS --max-time 2 http://127.0.0.1:17575/api/health/live >/dev/null 2>&1; then return; fi
