@@ -1,0 +1,71 @@
+name: Test patched static utility runtime
+on:
+  push:
+    branches: [feat/static-tools-runtime-pilot]
+    paths:
+      - pilot/static-tools/**
+      - .github/workflows/static-tools-rebase.yml
+permissions:
+  contents: read
+jobs:
+  rebase-and-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: it-tools
+            upstream: ghcr.io/corentinth/it-tools@sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f
+            title: IT Tools
+            deep_path: /uuid-generator
+          - name: excalidraw
+            upstream: excalidraw/excalidraw@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9
+            title: Excalidraw
+            deep_path: /
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Repack unchanged static files on current official Nginx
+        env:
+          NAME: ${{ matrix.name }}
+          UPSTREAM: ${{ matrix.upstream }}
+        run: |
+          set -euo pipefail
+          docker pull nginx:stable-alpine-slim
+          runtime=$(docker image inspect nginx:stable-alpine-slim --format '{{index .RepoDigests 0}}')
+          test -n "$runtime"
+          echo "Runtime digest: $runtime"
+          docker build --network none --build-arg "UPSTREAM_IMAGE=$UPSTREAM" --build-arg "RUNTIME_IMAGE=$runtime" -t "$NAME:pilot" pilot/static-tools
+      - name: Smoke via localhost
+        env:
+          NAME: ${{ matrix.name }}
+          TITLE: ${{ matrix.title }}
+          DEEP_PATH: ${{ matrix.deep_path }}
+        run: |
+          set -euo pipefail
+          docker run -d --name "$NAME-smoke" -p 127.0.0.1:18088:80 "$NAME:pilot"
+          trap 'docker rm -f "$NAME-smoke" >/dev/null' EXIT
+          url=http://127.0.0.1:18088
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "$url/" > /tmp/home.html
+          grep -iF "$TITLE" /tmp/home.html >/dev/null
+          curl -fsS "$url$DEEP_PATH" > /tmp/deep.html
+          cmp /tmp/home.html /tmp/deep.html
+          asset=$(python3 -c 'from html.parser import HTMLParser
+          class Parser(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  src = dict(attrs).get("src", "")
+                  if tag == "script" and src.startswith(("/", "./")) and not src.startswith("//") and ".js" in src:
+                      print(src.removeprefix("."))
+          Parser().feed(open("/tmp/home.html").read())' | sed -n '1p')
+          test -n "$asset"
+          curl -fsS "$url$asset" > /tmp/app.js
+          test "$(wc -c </tmp/app.js)" -gt 100
+          ! cmp -s /tmp/home.html /tmp/app.js
+      - name: Scan complete image with strict HIGH/CRITICAL gate
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          docker save "$NAME:pilot" -o "$RUNNER_TEMP/candidate.tar"
+          docker run --rm -v "$RUNNER_TEMP/candidate.tar:/scan/candidate.tar:ro" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /scan/candidate.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
