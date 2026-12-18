@@ -43,8 +43,7 @@ class Tickets:
         return entry[1]
 
 
-def session_identity(req, trusted_host):
-    token = req.cookies.get(HOMARR_COOKIE, "")
+def session_identity(token, trusted_host):
     if not COOKIE_TOKEN.fullmatch(token):
         raise HTTPException(401)
     # Private pinned upstream. No auto-follow, no forward of browser headers
@@ -69,10 +68,10 @@ def session_identity(req, trusted_host):
     if not isinstance(info, dict) or not isinstance(info.get("user"), dict):
         raise HTTPException(401)
     user = info["user"]
-    name, perms = user.get("name"), user.get("permissions")
-    if not isinstance(name, str) or not isinstance(perms, list):
+    uid, perms = user.get("id"), user.get("permissions")
+    if not isinstance(uid, str) or not 1 <= len(uid) <= 128 or not isinstance(perms, list):
         raise HTTPException(401)
-    return name, "admin" in perms
+    return uid, "admin" in perms
 
 
 def redirect(url):
@@ -85,19 +84,43 @@ class Launcher:
     trusted_host: str
     panel_origin: str
     accounts: object
+    bindings: object
 
     def __post_init__(self):
         self.launches = Tickets()
         self.arrivals = Tickets()
         self.admin_ops = Tickets()
 
+    def issue_identity(self, req):
+        token = req.cookies.get(HOMARR_COOKIE, "")
+        uid, admin = session_identity(token, self.trusted_host)
+        target = self.bindings.target(uid)
+        if target is None:
+            raise HTTPException(403)
+        # Secret stays only in the bounded, one-use memory ticket; required to re-check
+        # the Homarr database session and role. Never serialize or log its contents.
+        return (uid, admin, target, token)
+
+    def revalidate(self, req, identity):
+        uid, issued_admin, target, token = identity
+        principal = self.bindings.current(req.cookies.get(self.accounts.COOKIE))
+        if not principal or principal["homarr_id"] != uid or (
+            principal["subject"], principal["generation"]) != target:
+            raise HTTPException(403)
+        current_uid, current_admin = session_identity(token, self.trusted_host)
+        # Last possible check immediately before authorizing a synthetic operation.
+        latest = self.bindings.current(req.cookies.get(self.accounts.COOKIE))
+        if current_uid != uid or not latest or tuple(latest) != tuple(principal):
+            raise HTTPException(403)
+        return latest, issued_admin and current_admin
+
     def issue_admin_proof(self, req, op):
         if op not in ADMIN_OPS | {"list"} or req.headers.get("origin") != self.panel_origin:
             raise HTTPException(403)
-        username, admin = session_identity(req, self.trusted_host)
-        if not admin and op != "list":
+        identity = self.issue_identity(req)
+        if not identity[1] and op != "list":
             raise HTTPException(403)
-        return JSONResponse({"proof": self.admin_ops.issue((username, admin, op))}, headers={
+        return JSONResponse({"proof": self.admin_ops.issue((identity, op))}, headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "Access-Control-Allow-Origin": self.panel_origin, "Access-Control-Allow-Credentials": "true",
             "Vary": "Origin",
@@ -112,20 +135,24 @@ class Launcher:
     def consume_operation(self, req, user, op):
         if not user or user["id"] is None:
             raise HTTPException(401)
-        principal, homarr_admin, intended_operation = self.admin_ops.take(req.headers.get("x-pilot-admin-proof"))
-        if principal != user["username"] or op != intended_operation:
+        identity, intended_operation = self.admin_ops.take(req.headers.get("x-pilot-admin-proof"))
+        if op != intended_operation:
+            raise HTTPException(403)
+        principal, homarr_admin = self.revalidate(req, identity)
+        if principal["id"] != user["id"] or principal["role"] != user["role"]:
             raise HTTPException(403)
         return homarr_admin
 
     def start(self, req, sid):
         if sid not in SERVICES:
             raise HTTPException(404)
-        name, admin = session_identity(req, self.trusted_host)
+        identity = self.issue_identity(req)
+        admin = identity[1]
         # Standard Homarr identities may only reach this explicitly shareable
         # fixture service, even with FastAPI admin credentials.
         if not admin and sid != "jellyfin":
             raise HTTPException(403)
-        ticket = self.launches.issue((name, admin, sid))
+        ticket = self.launches.issue((identity, sid))
         nonce = secrets.token_urlsafe(24)
         action = escape(self.panel_origin + "/api/service-launch/complete", quote=True)
         return HTMLResponse(
@@ -154,11 +181,12 @@ class Launcher:
         user = self.accounts.current(req.cookies.get(self.accounts.COOKIE))
         if not user:
             raise HTTPException(401)
-        name, admin, target = self.launches.take(ticket)
-        if user["username"] != name or target != sid:
+        identity, target = self.launches.take(ticket)
+        if target != sid:
             raise HTTPException(403)
-        self.grants(user, admin, sid)
-        nonce = self.arrivals.issue((user["id"], sid, admin))
+        current, admin = self.revalidate(req, identity)
+        self.grants(current, admin, sid)
+        nonce = self.arrivals.issue((identity, sid))
         path = f"/api/fixture-service/{sid}"
         response = redirect(self.panel_origin + path)
         response.set_cookie(ARRIVAL_COOKIE, nonce, max_age=15, path=path,
@@ -169,10 +197,11 @@ class Launcher:
         user = self.accounts.current(req.cookies.get(self.accounts.COOKIE))
         if not user:
             raise HTTPException(401)
-        uid, target, admin = self.arrivals.take(req.cookies.get(ARRIVAL_COOKIE))
-        if uid != user["id"] or target != sid:
+        identity, target = self.arrivals.take(req.cookies.get(ARRIVAL_COOKIE))
+        if target != sid:
             raise HTTPException(403)
-        self.grants(user, admin, sid)
+        current, admin = self.revalidate(req, identity)
+        self.grants(current, admin, sid)
         response = PlainTextResponse("SYNTHETIC LAUNCH: " + SERVICES[sid], headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
         response.delete_cookie(ARRIVAL_COOKIE, path=f"/api/fixture-service/{sid}",

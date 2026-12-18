@@ -111,12 +111,12 @@ RESOURCE_CHARTS = """<div id="monitor-resources" hidden>
   </svg>
 </div>"""
 
-def make_app(port, homarr_port=None, enable_launcher=False):
+def make_app(port, homarr_port=None, enable_launcher=False, bindings=None):
     app = FastAPI()
     events = []
     trusted_origin = f"https://{HOMARR}:{homarr_port or port}"
     panel_origin = f"https://{PANEL}:{port}"
-    launch = Launcher(f"{HOMARR}:{homarr_port}", panel_origin, accounts) if enable_launcher else None
+    launch = Launcher(f"{HOMARR}:{homarr_port}", panel_origin, accounts, bindings) if enable_launcher else None
 
     @app.middleware("http")
     async def route_policy(request, call_next):
@@ -214,6 +214,8 @@ def make_app(port, homarr_port=None, enable_launcher=False):
 
     @app.post("/api/session/logout", dependencies=[Depends(auth.require_access)])
     def logout(req: Request, response: Response):
+        if launch:
+            launch.bindings.forget_proofs(req.cookies.get(accounts.COOKIE))
         accounts.logout(req.cookies.get(accounts.COOKIE))
         response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
         return {}

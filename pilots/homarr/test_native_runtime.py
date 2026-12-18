@@ -12,6 +12,8 @@ import threading
 import time
 from urllib.parse import quote
 
+from identity_bindings import Bindings
+
 import bcrypt
 from playwright.sync_api import expect, sync_playwright
 import uvicorn
@@ -91,7 +93,13 @@ def controls(root):
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
                     "-subj", f"/CN={PANEL}", "-keyout", str(key), "-out", str(cert)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT, enable_launcher=True)
+    bindings = Bindings(accounts)
+    for name in passwords:
+        with accounts.database() as db:
+            backend_id = db.execute("SELECT id FROM users WHERE username=?", (name,)).fetchone()["id"]
+        # Explicit test provisioning only; the resolver never compares usernames.
+        bindings.provision(name, backend_id)
+    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT, enable_launcher=True, bindings=bindings)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PANEL_PORT,
                                            ssl_keyfile=str(key), ssl_certfile=str(cert), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -369,6 +377,54 @@ def browser_check(root):
             navigate_launch(ctx, "jellyfin", 401)
             panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
             navigate_launch(ctx, "jellyfin", 403)
+            # Same immutable binding survives a legitimate backend rename.
+            with accounts.database() as db:
+                row = db.execute("SELECT id FROM users WHERE username='pilot-standard'").fetchone()
+                original_id = row["id"]
+                db.execute("UPDATE users SET username='panel-renamed' WHERE id=?", (original_id,))
+            panel_login_api(ctx, "panel-renamed", passwords["pilot-standard"])
+            navigate_launch(ctx, "jellyfin", 200)
+
+            # Panel revocation kills outstanding proofs, even after re-login.
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            headers = {"X-Pilot-Admin-Proof": issue.json()["proof"]}
+            logout = ctx.request.post(PANEL_HOME + "/api/session/logout",
+                headers={"Origin": PANEL_HOME, "X-HomeServer-Request": "1"}, data={})
+            assert logout.ok
+            panel_login_api(ctx, "panel-renamed", passwords["pilot-standard"])
+            assert ctx.request.get(PANEL_HOME + "/api/services", headers=headers).status == 403
+
+            # Homarr's own DB-backed logout session must also be revalidated at consumption.
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            csrf = ctx.request.get(HOME + "/api/auth/csrf").json()["csrfToken"]
+            logged_out = ctx.request.post(HOME + "/api/auth/signout",
+                form={"csrfToken": csrf, "callbackUrl": HOME + "/"}, max_redirects=0)
+            assert logged_out.status in (200, 302, 303)
+            revoked = ctx.request.get(PANEL_HOME + "/api/services",
+                headers={"X-Pilot-Admin-Proof": issue.json()["proof"]})
+            assert revoked.status in (401, 403)
+
+            # Delete and recreate with both the original username and exact numeric ID.
+            homarr_login(ctx.new_page(), "pilot-standard", BOARDS["pilot-standard"])
+            issue = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+            assert issue.ok
+            with accounts.database() as db:
+                old_hash = db.execute("SELECT password FROM users WHERE id=?", (original_id,)).fetchone()["password"]
+                db.execute("DELETE FROM users WHERE id=?", (original_id,))
+                db.execute("""INSERT INTO users (id, username, password, role)
+                              VALUES (?, 'pilot-standard', ?, 'standard')""", (original_id, old_hash))
+                db.execute("INSERT INTO grants VALUES (?, 'jellyfin')", (original_id,))
+                assert db.execute("SELECT 1 FROM pilot_subjects WHERE user_id=?", (original_id,)).fetchone() is None
+            panel_login_api(ctx, "pilot-standard", passwords["pilot-standard"])
+            denied = ctx.request.get(PANEL_HOME + "/api/services",
+                headers={"X-Pilot-Admin-Proof": issue.json()["proof"]})
+            assert denied.status == 403
+            assert ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME}).status == 403
+            assert ctx.request.get(HOME + "/__launch/not-an-upstream?url=https%3A%2F%2Fexample.invalid",
+                                   max_redirects=0).status == 404
+            assert ctx.request.get(HOME + "/api/auth/register", max_redirects=0).status == 404
             ctx.close()
         assert events == ["synthetic backup", "synthetic restart"]
 
