@@ -51,16 +51,6 @@ SERVICES = {
         "url_port": 32400,
         "compose_profile": "plex",   # su richiesta: docker compose --profile plex up -d plex
     },
-    # RomM (docs/romm.md): libreria di ROM con il suo database MariaDB; di solito spento. Il database PRIMA di RomM.
-    "romm": {
-        "name": "RomM (ROM)",
-        "description": "Libreria delle ROM dei tuoi giochi, con copertine e gioco dal browser. Include il suo database",
-        "containers": ["romm-db", "romm"],
-        "scheme": "https",
-        "url_port": 8085,
-        "ts_only": True,
-        "compose_profile": "romm",   # su richiesta: docker compose --profile romm up -d romm
-    },
     "seerr": {
         "name": "Seerr",
         "description": "Richieste di film e serie (con JellyBridge in Jellyfin)",

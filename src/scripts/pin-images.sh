@@ -42,8 +42,6 @@ MAP=(
   CONVERTX_IMAGE:convertx
   GLUETUN_IMAGE:gluetun
   PLEX_IMAGE:plex
-  ROMM_IMAGE:romm
-  ROMM_DB_IMAGE:romm-db
   RESTIC_IMAGE:restic
 )
 

@@ -137,7 +137,6 @@ services:
       - files
       - sync
       - convert
-      - romm
     restart: unless-stopped
 
   # ---------- Immich ----------
@@ -763,7 +762,7 @@ services:
       - no-new-privileges:true
     environment:
       TZ: ${TZ}
-      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex,romm,romm-db"
+      GATE_CONTAINERS: "immich_server,immich_redis,immich_postgres,immich_machine_learning,jellyfin,seerr,maintainerr,gluetun,qbittorrent,prowlarr,radarr,sonarr,bazarr,flaresolverr,recyclarr,vaultwarden,pihole,unbound,uptime-kuma,ntfy,beszel,beszel-agent,portainer,docker-proxy-ro,docker-proxy-rw,diun,autoheal,ntfy-telegram,unmanic,tailscale,copyparty,syncthing,convertx,plex"
       RESTIC_IMAGE: ${RESTIC_IMAGE:-restic/restic@sha256:c907f4b76cf63e41517573a37b0319ff78b83db524aac3401a1cf54521d8f2a4}
       RESTIC_REPO_DIR: ${RESTIC_REPO_DIR:-}
       RESTIC_PASSWORD_FILE: ${RESTIC_PASSWORD_FILE:-}
@@ -1031,95 +1030,6 @@ services:
       - convert
     restart: unless-stopped
 
-  # ---------- RomM: libreria di ROM (docs/romm.md) ----------
-  # Organizza le ROM dei giochi che possiedi, con copertine e metadati, e le fa giocare dal browser. Profilo "romm": non parte con `up`.
-  # Accendilo dal pannello o con `docker compose --profile romm up -d romm`. Due reti: "romm" (con Internet, per i metadati; solo lui e
-  # Tailscale) e "romm_db" (INTERNA: il database non esce su Internet e non lo vede nessun altro).
-  romm-db:
-    image: ${ROMM_DB_IMAGE:-mariadb:11}
-    container_name: romm-db
-    profiles: ["romm"]
-    logging: *logging
-    # MariaDB parte come root, sistema la sua cartella e passa all'utente mysql: servono CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER
-    cap_drop:
-      - ALL
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-      - DAC_OVERRIDE
-      - FOWNER
-    security_opt:
-      - no-new-privileges:true
-    cpus: "1"
-    mem_limit: ${ROMM_DB_MEM:-512m}
-    pids_limit: 256
-    environment:
-      TZ: ${TZ}
-      MARIADB_ROOT_PASSWORD: ${ROMM_DB_ROOT_PASSWORD:?ROMM_DB_ROOT_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-      MARIADB_DATABASE: romm
-      MARIADB_USER: romm-user
-      MARIADB_PASSWORD: ${ROMM_DB_PASSWORD:?ROMM_DB_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-    volumes:
-      - ${DATA_DIR}/romm/db:/var/lib/mysql
-    networks:
-      - romm_db
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      start_period: 30s
-      start_interval: 10s
-      interval: 30s
-      timeout: 5s
-      retries: 5
-    labels:
-      - autoheal=true
-    restart: unless-stopped
-
-  romm:
-    image: ${ROMM_IMAGE:-rommapp/romm:latest}
-    container_name: romm
-    profiles: ["romm"]
-    logging: *logging
-    user: "${PUID:-1000}:${PGID:-1000}"
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    cpus: "${ROMM_CPUS:-2}"
-    mem_limit: ${ROMM_MEM:-1g}
-    pids_limit: 512
-    environment:
-      TZ: ${TZ}
-      DB_HOST: romm-db
-      DB_NAME: romm
-      DB_USER: romm-user
-      DB_PASSWD: ${ROMM_DB_PASSWORD:?ROMM_DB_PASSWORD manca nel .env - lancia ./src/scripts/sync-env.sh}
-      ROMM_AUTH_SECRET_KEY: ${ROMM_AUTH_SECRET_KEY:?ROMM_AUTH_SECRET_KEY manca nel .env - lancia ./src/scripts/sync-env.sh}
-      # Fornitori di metadati: tutti facoltativi (docs/romm.md). Senza nessuno la scansione funziona, ma senza copertine e descrizioni.
-      IGDB_CLIENT_ID: ${ROMM_IGDB_CLIENT_ID:-}
-      IGDB_CLIENT_SECRET: ${ROMM_IGDB_CLIENT_SECRET:-}
-      SCREENSCRAPER_USER: ${ROMM_SCREENSCRAPER_USER:-}
-      SCREENSCRAPER_PASSWORD: ${ROMM_SCREENSCRAPER_PASSWORD:-}
-      RETROACHIEVEMENTS_API_KEY: ${ROMM_RETROACHIEVEMENTS_API_KEY:-}
-      STEAMGRIDDB_API_KEY: ${ROMM_STEAMGRIDDB_API_KEY:-}
-      HASHEOUS_API_ENABLED: "${ROMM_HASHEOUS:-true}"
-    volumes:
-      - ${DATA_DIR}/romm/resources:/romm/resources
-      - ${DATA_DIR}/romm/redis:/redis-data
-      - ${DATA_DIR}/romm/library:/romm/library
-      - ${DATA_DIR}/romm/assets:/romm/assets
-      - ${DATA_DIR}/romm/config:/romm/config
-    networks:
-      - romm
-      - romm_db
-    depends_on:
-      romm-db:
-        condition: service_healthy
-        restart: true
-    restart: unless-stopped
-
   # ---------- Strumenti (non partono con `up`) ----------
   # Ripristino da backup:   docker compose run --rm restic snapshots
   #                         docker compose run --rm restic restore latest --target /restore
@@ -1216,10 +1126,5 @@ networks:
   convert:         # ConvertX: INTERNA, elabora file non fidati e non deve uscire su Internet
     internal: true
     ipam: { config: [{ subnet: 10.89.23.0/29 }] }
-  romm:            # RomM: solo lui e Tailscale; esce su Internet per i metadati
-    ipam: { config: [{ subnet: 10.89.25.0/29 }] }
-  romm_db:         # database di RomM: INTERNA, solo RomM e il suo database
-    internal: true
-    ipam: { config: [{ subnet: 10.89.26.0/29 }] }
   backup_out:      # rclone (copia fuori sede dell'archivio Restic): solo lui, serve l'uscita su Internet
     ipam: { config: [{ subnet: 10.89.24.0/29 }] }

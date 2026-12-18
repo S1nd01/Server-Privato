@@ -135,8 +135,6 @@ root e passa al vostro utente: capacità limitate a `CHOWN`, `SETUID`, `SETGID`,
 sola lettura. Dipende da plex.tv per l'accesso. L'accesso remoto integrato di Plex (porta aperta sul router) non va usato: da fuori casa
 solo Tailscale. `check-config.py` verifica profilo, capacità, montaggi e porta.
 
-## RomM (opzionale)
+## RomM dismesso
 
-Profilo `romm`, di solito spento ([romm.md](romm.md)). Due container: RomM (reti `romm` con Internet e `romm_db`) e MariaDB (solo `romm_db`,
-interna). Nessuna porta sul computer, accesso solo da Tailscale. Streamyfin ([streamyfin.md](streamyfin.md)) è solo un'app client e non
-aggiunge nulla al server. `check-config.py` verifica profili, reti, montaggi (solo `data/romm`) e assenza di porte.
+I container e il proxy sono rimossi. I dati e i backup preesistenti restano intatti.

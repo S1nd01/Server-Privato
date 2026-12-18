@@ -68,7 +68,7 @@ SUBDIRS = shlex.split(m.group(1))
 
 env = dict(os.environ, DATA_DIR=MARK)
 if not (ROOT / ".env").exists():   # senza .env servono almeno le variabili obbligatorie del compose
-    env.update(TZ="UTC", PIHOLE_PASSWORD="x", IMMICH_DB_PASSWORD="x", ROMM_DB_PASSWORD="x", ROMM_DB_ROOT_PASSWORD="x", ROMM_AUTH_SECRET_KEY="x")
+    env.update(TZ="UTC", PIHOLE_PASSWORD="x", IMMICH_DB_PASSWORD="x")
 BASE_FILES = ["compose.yaml"] + (["compose.override.yml"] if (ROOT / "compose.override.yml").exists() else [])   # come li carica compose di serie
 
 
@@ -208,16 +208,15 @@ needs = [
 for a, b in needs:
     check(shares(a, b) is True, f"dipendenza rotta: {a} -> {b} non condividono nessuna rete")
 for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
-    for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
+    for p in ("vaultwarden", "jellyfin", "plex", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
 for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
                      ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
-                     ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
     got = {n for n in svc if n != k and nets_of(n) & nets_of(k)}
     check(got == allowed, f"{who} e' raggiungibile da {sorted(got)}, attesi {sorted(allowed)}")
-for n in ("immich_db", "dockerproxy_ro", "dockerproxy_rw", "dockerproxy_api", "convert", "romm_db"):
+for n in ("immich_db", "dockerproxy_ro", "dockerproxy_rw", "dockerproxy_api", "convert"):
     check(nets.get(n, {}).get("internal") is True, f"la rete {n} deve essere internal")
 check(nets.get("backup_out", {}).get("internal") is not True, "la rete backup_out deve avere accesso a Internet (rclone carica l'archivio fuori sede)")
 subs = {}
@@ -411,24 +410,7 @@ if px:
     check(pv.get("/transcode", {}).get("type") == "tmpfs", "plex: /transcode deve essere tmpfs (niente scritture continue sulla SD)")
 
 
-for rn in ("romm", "romm-db"):
-    rs_ = hardened(rn, ro=False)
-    if rs_:
-        check(rs_.get("profiles") == ["romm"], f"{rn} deve avere il profilo romm (non parte con `up`)")
-        check(not rs_.get("ports"), f"{rn} non deve pubblicare porte (si apre solo da Tailscale)")
-        check(all(rs_.get(k) for k in ("mem_limit", "cpus", "pids_limit")), f"{rn}: servono mem_limit, cpus e pids_limit")
-        check(set(rs_.get("cap_add") or []) <= {"CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "FOWNER"}, f"{rn}: capacita' extra non ammesse")
-rm_ = svc.get(key("romm") or "")
-if rm_:
-    check(nets_of("romm") == {"romm", "romm_db"}, f"romm deve stare nelle reti romm e romm_db, sta in {sorted(nets_of('romm'))}")
-    check(nets_of("romm-db") == {"romm_db"}, f"romm-db deve stare solo nella rete romm_db, sta in {sorted(nets_of('romm-db'))}")
-    rvol = {v.get("target"): v for v in rm_.get("volumes") or []}
-    check(set(rvol) == {"/romm/resources", "/redis-data", "/romm/library", "/romm/assets", "/romm/config"}, f"romm: monta {sorted(rvol)}")
-    check(all(str(v.get("source", "")).split("/romm/")[0].endswith("") and "/romm/" in str(v.get("source")) for v in rvol.values()), "romm: tutti i montaggi devono stare in data/romm (mai /media o altre cartelle)")
-    rd = (rm_.get("depends_on") or {}).get("romm-db") or {}
-    check(rd.get("condition") == "service_healthy", "romm deve aspettare che il database sia sano (service_healthy)")
-    check("romm-db" in str(literal("src/backend/app/services.py", "SERVICES")["romm"]["containers"][0]), "services.py: il database di RomM deve partire prima di RomM")
-
+check("romm" not in svc and "romm-db" not in svc, "RomM dismesso: non definire container")
 
 cx = hardened("convertx", ro=False)
 if cx:

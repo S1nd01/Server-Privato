@@ -45,7 +45,6 @@
     "${TS_CERT_DOMAIN}:3923": { "Handlers": { "/": { "Proxy": "http://copyparty:3923" } } },
     "${TS_CERT_DOMAIN}:8384": { "Handlers": { "/": { "Proxy": "http://syncthing:8384" } } },
     "${TS_CERT_DOMAIN}:3000": { "Handlers": { "/": { "Proxy": "http://convertx:3000" } } },
-    "${TS_CERT_DOMAIN}:32400": { "Handlers": { "/": { "Proxy": "http://plex:32400" } } },
-    "${TS_CERT_DOMAIN}:8085": { "Handlers": { "/": { "Proxy": "http://romm:8080" } } }
+    "${TS_CERT_DOMAIN}:32400": { "Handlers": { "/": { "Proxy": "http://plex:32400" } } }
   }
 }

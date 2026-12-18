@@ -104,13 +104,12 @@ Le porte sono pubblicate solo su `127.0.0.1`: dal telefono o da un altro PC si u
 | Syncthing | Sincronizza cartelle tra i tuoi dispositivi, solo via Tailscale | 8384 (sincronizzazione: Tailscale 22000) | [syncthing.md](docs/syncthing.md) |
 | ConvertX | Convertitore di file (rete interna, di solito spento) | solo Tailscale 3000 | [convertx.md](docs/convertx.md) |
 | Plex | Streaming sulla stessa libreria di Jellyfin (opzionale, di solito spento) | 32400 (127.0.0.1 o LAN con `PLEX_BIND_ADDR`, Tailscale) | [plex.md](docs/plex.md) |
-| RomM | Libreria di ROM con gioco nel browser (opzionale, di solito spento) | solo Tailscale 8085 | [romm.md](docs/romm.md) |
 | gluetun | VPN WireGuard per qBittorrent (opzionale, `compose.vpn.yml`) | nessuna | [vpn.md](docs/vpn.md) |
 | rclone | Copia fuori sede dell'archivio Restic (a richiesta, `backup-remoto.sh`) | nessuna | [backup-remoto.md](docs/backup-remoto.md) |
 | Tailscale | Accesso e proxy HTTPS | nessuna | [tailscale.md](docs/tailscale.md) |
 | Restic | Backup (parte a richiesta) | nessuna | [restic.md](docs/restic.md) |
 
-32 container, più Restic, rclone, ConvertX, Plex, RomM (con il suo database) e gluetun quando servono (ConvertX, Plex, RomM e gluetun si accendono dal pannello o con la VPN attiva). Unmanic (compressione) di solito resta spento: si accende dal pannello quando serve.
+32 container, più Restic, rclone, ConvertX, Plex e gluetun quando servono (ConvertX, Plex e gluetun si accendono dal pannello o con la VPN attiva). Unmanic (compressione) di solito resta spento: si accende dal pannello quando serve.
 
 ## Requisiti
 
@@ -377,7 +376,7 @@ Server-Privato/
 | Controllo e notifiche | [uptime-kuma.md](docs/uptime-kuma.md) · [ntfy.md](docs/ntfy.md) · [telegram.md](docs/telegram.md) · [beszel.md](docs/beszel.md) · [portainer.md](docs/portainer.md) |
 | Utility | [manutenzione.md](docs/manutenzione.md) · [compressione.md](docs/compressione.md) · [risparmio.md](docs/risparmio.md) |
 | Backup e dischi | [restic.md](docs/restic.md) · [backup-remoto.md](docs/backup-remoto.md) · [smart.md](docs/smart.md) |
-| File e sincronizzazione | [scambio-file.md](docs/scambio-file.md) · [syncthing.md](docs/syncthing.md) · [convertx.md](docs/convertx.md) · [plex.md](docs/plex.md) · [romm.md](docs/romm.md) · [streamyfin.md](docs/streamyfin.md) |
+| File e sincronizzazione | [scambio-file.md](docs/scambio-file.md) · [syncthing.md](docs/syncthing.md) · [convertx.md](docs/convertx.md) · [plex.md](docs/plex.md) · [streamyfin.md](docs/streamyfin.md) |
 | VPN e accesso remoto | [vpn.md](docs/vpn.md) · [rustdesk.md](docs/rustdesk.md) |
 | Sicurezza e credenziali | [security.md](docs/security.md) · [credenziali.md](docs/credenziali.md) |
 | Risorse | [ottimizzazione.md](docs/ottimizzazione.md) |

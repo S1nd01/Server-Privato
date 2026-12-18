@@ -115,23 +115,6 @@ if immich_db_exists; then
   echo "NOTA: il database di Immich esiste gia'. Se Immich scrive 'password authentication failed', la password nel .env non e' quella con cui fu creato: lancia ./src/scripts/fix-immich-db.sh (non perde dati)." >&2
 fi
 
-# RomM (profilo "romm", docs/romm.md): password del database e chiave di sessione, generate una volta sola.
-# La password del database si genera solo se il database non esiste ancora (MariaDB prende in carico la sua cartella: proprietario diverso dal tuo).
-romm_db_exists() { local d="$data_dir/romm/db"; [ -d "$d" ] && [ "$(stat -c %u "$d")" != "$(id -u)" ]; }
-fill_secret() {   # fill_secret NOME BYTE_HEX: scrive il valore solo se manca nel .env
-  grep -qE "^$1=.+" .env && return 0
-  local v; v="$(openssl rand -hex "$2")"
-  if grep -q "^$1=" .env; then sed -i "s/^$1=.*/$1=$v/" .env; else echo "$1=$v" >> .env; fi
-  echo "Generato $1 nel .env."
-}
-fill_secret ROMM_AUTH_SECRET_KEY 32
-if ! romm_db_exists; then
-  fill_secret ROMM_DB_PASSWORD 16
-  fill_secret ROMM_DB_ROOT_PASSWORD 16
-elif ! grep -qE '^ROMM_DB_PASSWORD=.+' .env; then
-  echo "NOTA: il database di RomM esiste gia' ma nel .env manca ROMM_DB_PASSWORD: RomM non partira'. Rimetti la password con cui fu creato (docs/romm.md)." >&2
-fi
-
 if ! grep -qE '^PIHOLE_PASSWORD=.+' .env; then
   pw="$(openssl rand -hex 12)"
   sed -i "s/^PIHOLE_PASSWORD=.*/PIHOLE_PASSWORD=$pw/" .env
