@@ -66,6 +66,14 @@ jobs:
           grep -v '^VIKUNJA_IMAGE=' pilots/utility-stack/images.lock.env > "$dir/pilot.env"
           printf 'VIKUNJA_IMAGE=%s\nPILOT_N8N_KEY_FILE=%s\nPILOT_VIKUNJA_JWT=%s\nCHANGEDETECTION_IMAGE=dgtlmoon/changedetection.io:0.71.4\nN8N_IMAGE=docker.n8n.io/n8nio/n8n:3.6.8\n' "$IMAGE" "$dir/unneeded-key" "$(openssl rand -hex 32)" >> "$dir/pilot.env"
           python3 -B pilots/utility-stack/check_config.py
+          # Fresh runner-only named volumes; Vikunja's scratch image stays UID 1000.
+          docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml create --no-deps vikunja
+          for name in homeserver-utility-pilot_vikunja-db homeserver-utility-pilot_vikunja-files; do
+            test "$(docker volume inspect "$name" --format '{{index .Labels "com.docker.compose.project"}}')" = homeserver-utility-pilot
+            mountpoint=$(docker volume inspect "$name" --format '{{.Mountpoint}}')
+            test "$mountpoint" = "/var/lib/docker/volumes/$name/_data"
+            sudo chown 1000:0 "$mountpoint"
+          done
           if ! bash pilots/utility-stack/probe.sh vikunja "$dir/pilot.env"; then
             docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml ps -a vikunja
             docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml logs --no-color --tail 60 vikunja
