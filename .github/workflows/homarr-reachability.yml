@@ -1,0 +1,35 @@
+name: Homarr benign reachability inventory
+on:
+  push:
+    branches: [pilot/homarr-reachability]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [official, source-rebuild]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Pull original pinned image
+        if: matrix.variant == 'official'
+        run: docker pull ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+      - name: Rebuild pinned source in disposable GitHub runner
+        if: matrix.variant == 'source-rebuild'
+        run: bash pilots/homarr/rebuild-upstream.sh "$RUNNER_TEMP/homarr-upstream"
+      - name: Inspect trusted image in unprivileged network-disabled sandbox
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          image=ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+          if [[ "$VARIANT" == "source-rebuild" ]]; then image=homarr-source-remediation:ci; fi
+          bash pilots/homarr/probe-reachability.sh "$image"
