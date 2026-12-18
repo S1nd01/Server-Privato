@@ -252,8 +252,8 @@ if (adminArea) {
         " · Temperatura: " + value(host.temp_c," °C") + " · Uptime: " + value(Number.isFinite(host.uptime_s) ? Math.floor(host.uptime_s/60) : null," min")));
     for (const disk of host.disks || []) view.append(component("p", disk.label + ": " + value(mib(disk.used)," MiB") + " usati"));
     const services = component("details",""); services.append(component("summary","Risorse per servizio"));
-    for (const [sid, stats] of Object.entries(stats.services || {}))
-      services.append(component("p",sid + " · CPU " + value(stats.cpu_percent,"%") + " · RAM " + value(mib(stats.mem_bytes)," MiB")));
+    for (const [sid, serviceStats] of Object.entries(stats.services || {}))
+      services.append(component("p",sid + " · CPU " + value(serviceStats.cpu_percent,"%") + " · RAM " + value(mib(serviceStats.mem_bytes)," MiB")));
     view.append(services,component("h4","Accessi degli ultimi sette giorni"));
     for (const day of visits || []) view.append(component("p", day.day + ": " + day.count));
     if (!reboot.enabled) { view.append(component("p","Riavvio host disabilitato.")); return; }

@@ -301,7 +301,11 @@ def assert_management(frame, admin_password):
     frame.get_by_text("Servizio sintetico", exact=True).click()
     expect(frame.locator("#management-view pre")).to_have_text("echo synthetic")
     click("Amministrazione")
-    expect(frame.get_by_text("Accessi degli ultimi sette giorni")).to_be_visible()
+    try:
+        expect(frame.get_by_text("Accessi degli ultimi sette giorni")).to_be_visible()
+    except AssertionError:
+        print("Synthetic admin view notice:", frame.locator("#management-notice").text_content())
+        raise
     expect(frame.get_by_text("Fixture: 1 MiB usati", exact=True)).to_be_visible()
     click("Riavvia host")
     frame.get_by_label("Password amministratore", exact=True).fill("wrong-synthetic")
