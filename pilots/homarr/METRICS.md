@@ -37,8 +37,9 @@ tab. Browser cancellation would not reclaim already-started probes.
 
 Each manual refresh revalidates the session through the backend, disables the
 button while a request is active and keeps at most 12 samples per chart. Logout
-invalidates results in flight and removes displayed data. For automatic charts,
-first verify a lightweight host-only, read-only metrics endpoint or a cached
-Beszel history feed with a scoped account. Then test one refresh per minute
+invalidates results in flight and removes displayed data. For historical charts, prefer the existing Beszel history through an
+explicitly scoped, read-only integration, not a global administrator key.
+If that scope cannot be verified, keep it off rather than installing another
+service or polling the full stats route. For future lightweight refresh, test one refresh per minute
 only while visible, cancellation on logout/background and role revalidation;
 do not re-enable polling over the existing full-container stats route.
