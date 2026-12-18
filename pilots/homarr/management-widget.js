@@ -216,7 +216,7 @@ if (adminArea) {
     view.append(component("h3","Rete e sessione"),
       component("p", "Tailscale: " + (data.state || "non disponibile")),
       component("p", "Sessione: " + session.username + " · " + session.role),
-      component("p", "HTTPS Tailscale: " + (data.self?.https_enabled ? "attivo" : "non disponibile")));
+      component("p", "HTTPS Tailscale: " + (data.https_enabled === true ? "attivo" : "non disponibile")));
     for (const peer of data.peers || []) view.append(component("p", peer.name + " · " + (peer.online ? "Online" : "Offline")));
     view.append(component("p","Per l’uso mobile apri questa dashboard HTTPS dal browser e usa il menu per aggiungerla alla schermata Home, se disponibile."));
   }

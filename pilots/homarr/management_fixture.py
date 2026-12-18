@@ -117,7 +117,7 @@ def mount(app, launch, require_access, events, account_store):
     @app.get("/api/tailscale/status", dependencies=[Depends(require_access)])
     def network_status(req: Request):
         protect(req, "control")
-        return {"state": "Running", "self": {"https_enabled": True},
+        return {"state": "Running", "https_enabled": True, "self": {"online": True},
                 "peers": [{"name": "fixture-device", "online": False}]}
 
     @app.get("/api/access", dependencies=[Depends(require_access)])

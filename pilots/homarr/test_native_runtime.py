@@ -296,6 +296,7 @@ def assert_management(frame, admin_password):
     expect(frame.locator("#management-notice")).to_have_text("Account revocato.")
     click("Rete e sessione")
     expect(frame.get_by_text("fixture-device · Offline", exact=True)).to_be_visible()
+    expect(frame.get_by_text("HTTPS Tailscale: attivo", exact=True)).to_be_visible()
     expect(frame.get_by_text("Sessione: pilot-admin · admin", exact=True)).to_be_visible()
     click("Accessi")
     frame.get_by_text("Servizio sintetico", exact=True).click()
