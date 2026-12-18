@@ -177,19 +177,15 @@ def _target(uid):
     return tuple(row) if row else None
 
 
-def revoke_session_proofs(token):
-    if not PANEL_COOKIE.fullmatch(token or "") or not accounts.DB.is_file():
+def bump_generation(db, token):
+    if not PANEL_COOKIE.fullmatch(token or ""):
         return
-    try:
-        with accounts.database() as db:
-            db.execute("""
-                UPDATE pilot_subjects SET generation=generation+1 WHERE user_id IN
-                (SELECT user_id FROM sessions WHERE digest=? AND expires>?)
-            """, (sha256(token.encode()).hexdigest(), int(time())))
-    except sqlite3.Error:
-        # Missing/broken pilot schema never permits bridge actions; native
-        # logout still has to revoke its own session.
-        return
+    # Called by accounts.logout in the same transaction as native session deletion.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='pilot_subjects' AND type='table'").fetchone():
+        db.execute("""
+            UPDATE pilot_subjects SET generation=generation+1 WHERE user_id IN
+            (SELECT user_id FROM sessions WHERE digest=? AND expires>?)
+        """, (sha256(token.encode()).hexdigest(), int(time())))
 
 
 def _mint(record):
@@ -222,7 +218,7 @@ class ProofRequest(BaseModel):
 
 
 def _cors(req):
-    (home, homarr), (controls, _) = _configuration()
+    (_, homarr), (controls, _) = _configuration()
     if not enabled() or actual_target(req) != PROOF_PATH:
         raise HTTPException(404)
     _check_host(req, homarr)
