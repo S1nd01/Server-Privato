@@ -9,6 +9,10 @@ jobs:
   runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [upstream, debian-fixes]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,7 +22,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -r src/backend/requirements.txt playwright==1.58.0 bcrypt==5.0.0
       - run: python -m playwright install --with-deps chromium
+      - name: Build signed Debian remediation image
+        if: matrix.image == 'debian-fixes'
+        run: docker build --pull --file pilots/homarr/Dockerfile.debian-fixes --tag homarr-remediation:ci .
       - name: Run real Homarr with disposable private pilot boards
+        env:
+          PILOT_IMAGE: ${{ matrix.image }}
         shell: bash
         run: |
           set -euo pipefail
@@ -44,10 +53,12 @@ jobs:
           SECRET_ENCRYPTION_KEY=$(openssl rand -hex 32)
           echo "::add-mask::$SECRET_ENCRYPTION_KEY"
           mkdir "$fixture/appdata"
+          image=ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+          if [[ "$PILOT_IMAGE" == debian-fixes ]]; then image=homarr-remediation:ci; fi
           docker run -d --name "$name" --memory=1g --security-opt=no-new-privileges:true \
             -p 127.0.0.1:17575:7575 -e SECRET_ENCRYPTION_KEY -e AUTH_PROVIDERS=credentials \
             -e PUID="$(id -u)" -e PGID="$(id -g)" \
-            -v "$fixture/appdata:/appdata" ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+            -v "$fixture/appdata:/appdata" "$image"
           wait_for_homarr() {
             for _ in $(seq 1 60); do
               if curl -fsS --max-time 2 http://127.0.0.1:17575/api/health/live >/dev/null 2>&1; then return; fi
