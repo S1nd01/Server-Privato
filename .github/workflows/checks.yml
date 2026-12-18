@@ -28,6 +28,7 @@ jobs:
       - name: Configurazione e sintassi
         run: |
           python src/scripts/check-config.py
+          python -B -m unittest discover -s pilots/homarr -p 'test_*.py' -v
           git ls-files -z 'src/scripts/*.sh' | xargs -0 -n1 bash -n
           git ls-files -z 'src/frontend/src/*.js' 'src/frontend/public/*.js' | xargs -0 -n1 node --check
       - name: Build del pannello
