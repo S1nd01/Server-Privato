@@ -24,7 +24,8 @@ PANEL_COOKIE = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 TICKET = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
 ID = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
-ARTIFACTS = {"/controls/", "/controls/controls.js", "/controls/controls.css"}
+ARTIFACTS = {"/controls/", "/controls/widget.css", "/controls/runtime.js",
+             "/controls/management.js", "/controls/metrics.js"}
 LOGIN = {("POST", "/api/session/login"), ("POST", "/api/session/logout"),
          ("GET", "/api/session")}
 ADMIN_GET = frozenset({
@@ -46,7 +47,7 @@ def enabled():
 
 def setup():
     pairs = []
-    for key in ("HOMARR_ORIGIN", "HOMARR_CONTROLS_ORIGIN"):
+    for key in ("HOMARR_ORIGIN", "HOMARR_CONTROLS_WIDGET_ORIGIN"):
         origin = os.environ.get(key, "")
         u = urlsplit(origin)
         host = u.hostname or ""
