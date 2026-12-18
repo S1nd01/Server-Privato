@@ -161,6 +161,11 @@ def browser_check(root):
 
             admin_setup = browser.new_context(ignore_https_errors=True, service_workers="block")
             homarr_login(admin_setup.new_page(), "pilot-admin", BOARDS["pilot-admin"])
+            # New installs present a release-notes modal over the whole admin board.
+            # Acknowledge it using the real Homarr operation, not a bypassed browser click.
+            release_notes = admin_setup.request.post(HOME + "/api/trpc/updateChecker.markWhatsNewSeen",
+                                                     data={"json": None, "meta": {"values": ["undefined"]}})
+            assert release_notes.ok, (release_notes.status, release_notes.text()[:400])
             for name in BOARDS.values():
                 write_native_layout(admin_setup, name, True)
             admin_setup.close()
