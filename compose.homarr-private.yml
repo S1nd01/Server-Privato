@@ -1,0 +1,68 @@
+# Inactive staged overlay; prerequisites in docs/homarr-native-bridge.md.
+# Invoking it is NOT a live-safe rollout until the documented preflight passes.
+services:
+  frontend:
+    profiles: [retired.legacy.panel]
+    ports: !reset []
+  backend:
+    environment:
+      HOMARR_BRIDGE_ENABLED: "1"
+      HOMARR_ORIGIN: "https://${HOMARR_PUBLIC_HOST:?set an attested exact private TLS host}"
+      HOMARR_CONTROLS_ORIGIN: "https://${HOMARR_CONTROLS_HOST:?set an attested exact private TLS host}"
+      API_TOKEN: !reset null
+      API_TOKEN_HASH: !reset null
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers", "--no-access-log"]
+    ports: !reset []
+    networks: !override
+      - homarr-backend
+      - dockerproxy_api
+  homarr:
+    # Deliberately no unverified fallback image. Load the approved strict-gate artifact first.
+    image: ${HOMARR_STAGED_IMAGE:?set verified Alpine artifact ref}
+    user: "${HOMARR_UID:?homarr non-root UID}:${HOMARR_GID:?homarr non-root GID}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    environment:
+      AUTH_PROVIDERS: credentials
+      SECRET_ENCRYPTION_KEY_FILE: /run/secrets/homarr_encryption_key
+      AUTH_SECRET_FILE: /run/secrets/homarr_auth
+    secrets: [homarr_encryption_key, homarr_auth]
+    volumes:
+      - ${HOMARR_APPDATA_DIR:?set a private pre-owned Homarr persistent path}:/appdata
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,uid=${HOMARR_UID},gid=${HOMARR_GID},mode=0700,size=64m
+      - /run/nginx:rw,nosuid,nodev,noexec,uid=${HOMARR_UID},gid=${HOMARR_GID},mode=0700,size=256m
+      - /app/apps/nextjs/.next/cache:rw,nosuid,nodev,noexec,uid=${HOMARR_UID},gid=${HOMARR_GID},mode=0700,size=64m
+    networks:
+      - homarr-backend
+    mem_limit: 1g
+    pids_limit: 256
+    cpus: 1
+    restart: unless-stopped
+  homarr-proxy:
+    depends_on: [backend, homarr]
+    image: ${HOMARR_PROXY_IMAGE:?set approved pinned official nginx image}
+    environment:
+      HOMARR_PUBLIC_HOST: ${HOMARR_PUBLIC_HOST}
+      HOMARR_CONTROLS_HOST: ${HOMARR_CONTROLS_HOST}
+      NGINX_ENVSUBST_FILTER: '^(HOMARR_PUBLIC_HOST|HOMARR_CONTROLS_HOST)$'
+    volumes:
+      - ./nginx/homarr-private.conf.template:/etc/nginx/templates/default.conf.template:ro
+    security_opt: [no-new-privileges:true]
+    networks:
+      - homarr-backend
+      - homarr-attested-ingress
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+networks:
+  homarr-backend:
+    internal: true
+  homarr-attested-ingress:
+    internal: true
+secrets:
+  homarr_encryption_key:
+    file: ${HOMARR_ENCRYPTION_KEY_PATH:?set private key path and validate container UID readability}
+  homarr_auth:
+    file: ${HOMARR_AUTH_SECRET_PATH:?set independent private auth key path}
