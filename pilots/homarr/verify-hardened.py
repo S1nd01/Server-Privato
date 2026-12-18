@@ -5,15 +5,19 @@ import sys
 
 if sys.argv[1] == "--persisted":
     from playwright.sync_api import sync_playwright
-    from test_native_runtime import HOMARR, BOARDS, homarr_login, native_read
+    from test_native_runtime import BOARDS, homarr_login, native_read, widget_url
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=[
             "--no-proxy-server", "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"])
         ctx = browser.new_context(ignore_https_errors=True)
         homarr_login(ctx.new_page(), "pilot-admin", BOARDS["pilot-admin"])
         board = native_read(ctx, BOARDS["pilot-admin"], True)
-        assert any(item["kind"] == "iframe" for item in board["items"])
-        assert any(item["kind"] == "notebook" for item in board["items"])
+        assert board["isPublic"] is False
+        assert len(board["items"]) == 1
+        item = board["items"][0]
+        assert item["id"] == BOARDS["pilot-admin"] + "-widget" and item["kind"] == "iframe"
+        assert item["options"]["embedUrl"] == widget_url(BOARDS["pilot-admin"])
+        assert sorted((place["width"], place["height"]) for place in item["layouts"]) == [(3, 10), (12, 6)]
         browser.close()
     print("PASS: private catalog and native re-login survived container recreation")
 else:

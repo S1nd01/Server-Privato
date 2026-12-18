@@ -365,7 +365,9 @@ def _immich_dump_warnings() -> list[str]:
     return ["Immich: nessun dump del database trovato. Verifica i backup automatici in Immich."]
 
 
-def start_job(client, kind: str) -> dict:
+def start_job(client, kind: str, *, preserve_existing: bool = False) -> dict:
+    if preserve_existing and kind != "backup":
+        raise HTTPException(422, "La conservazione delle copie si applica solo al backup")
     cfg = _cfg()
     with _lock, _archive_write_lock():
         problems = _problems(cfg)
@@ -432,7 +434,9 @@ def start_job(client, kind: str) -> dict:
         if kind == "backup":
             state = _load_state()
             # Solo i backup avviati con questa versione sono candidati alla pulizia.
-            if not warnings:
+            if preserve_existing:
+                state["retention_error"] = "Pulizia sospesa per questo backup: conservazione esplicita delle copie esistenti"
+            elif not warnings:
                 _set_pending(state, cfg, job)
             else:
                 state["retention_error"] = "Pulizia saltata: il backup ha avvisi sulle origini"
@@ -534,11 +538,12 @@ def start_retention_worker() -> threading.Event:
 
 class JobRequest(BaseModel):
     kind: Literal["init", "backup", "forget", "check"]
+    preserve_existing: bool = False
 
 
 @router.post("/jobs", status_code=202, dependencies=[Depends(require_admin)])   # solo l'admin: init, backup, pulizia, controllo
 def create_job(req: JobRequest):
-    return start_job(get_client(), req.kind)
+    return start_job(get_client(), req.kind, preserve_existing=req.preserve_existing)
 
 
 @router.get("/jobs/current/logs")
@@ -589,6 +594,7 @@ def status():
     age = (datetime.now(timezone.utc) - complete).days if complete else None
     initialized = _initialized(cfg) if usable else None   # a disco scollegato non si sa
     return {
+        "capabilities": {"preserve_existing": True},
         "configured": not problems,
         "problems": problems,
         "initialized": initialized,

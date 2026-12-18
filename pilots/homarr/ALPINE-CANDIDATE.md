@@ -2,7 +2,7 @@
 
 Sources: pinned Homarr c2a11834, official musl compatibility extractor, compact
 GUI pilot f454e1b and immutable synthetic identity/private ingress pilot
-3145987. Custom OCI wrapper, not the upstream container release. Signed
+3145987, management parity 0b6786e and provisioning 7e0c64a. Custom OCI wrapper, not the upstream container release. Signed
 stable Alpine packages, pinned Alpine base/Node/Redis OCI sources, patched
 DOMPurify and ws, no bundled npm/yarn, and real package metadata retained.
 
