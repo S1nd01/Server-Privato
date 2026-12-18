@@ -9,6 +9,7 @@ import unittest
 
 from app import accounts
 from check_ingress_evidence import validate
+from identity_bindings import Bindings
 
 CLI = Path(__file__).with_name("provision_identity.py")
 
@@ -57,6 +58,9 @@ class Provision(unittest.TestCase):
         with accounts.database() as db:
             db.execute("UPDATE users SET username='renamed' WHERE id=?", (self.uid,))
         self.assertEqual(s, self.cli("subject", self.uid)["subject"])
+        bridge = Bindings(accounts)
+        self.assertEqual(bridge.current(token)["subject"], s)
+        self.assertEqual(bridge.target("native-001"), (s, 0))
         self.assertIsNotNone(accounts.current(token))
         self.assertEqual(accounts.grants(self.uid), {"jellyfin"})
         snap = self.panel.with_name("snapshot.sqlite")
@@ -69,6 +73,9 @@ class Provision(unittest.TestCase):
         self.cli("revoke", s)
         self.assertEqual(self.cli("audit")["active"], 1)
         self.cli("revoke", s, "--apply")
+        self.assertIsNone(bridge.current(token))
+        self.assertIsNone(bridge.target("native-001"))
+        self.assertIsNotNone(accounts.current(token))
         self.assertTrue(self.cli("revoke", s, "--apply")["already_revoked"])
         self.cli(*args, "--apply", fail=True)
         self.cli("stage-restore", staged, "--apply", db=snap)
