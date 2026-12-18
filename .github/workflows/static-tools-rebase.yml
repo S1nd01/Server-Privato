@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           runtime=nginx@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
           echo "Runtime digest: $runtime"
-          docker build --network none --build-arg "UPSTREAM_IMAGE=$UPSTREAM" --build-arg "RUNTIME_IMAGE=$runtime" -t "$NAME:pilot" pilot/static-tools
+          docker build --build-arg "UPSTREAM_IMAGE=$UPSTREAM" --build-arg "RUNTIME_IMAGE=$runtime" -t "$NAME:pilot" pilot/static-tools
       - name: Smoke via localhost
         env:
           NAME: ${{ matrix.name }}
