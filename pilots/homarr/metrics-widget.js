@@ -11,6 +11,7 @@ const labels = {
 function clearMonitor() {
   generation++;
   list.replaceChildren();
+  renderLaunch([]);
   if (resources) {
     resources.hidden = true;
     for (const key of ["cpu", "ram"]) {
@@ -56,7 +57,9 @@ update.addEventListener("click", async () => {
     if (generation !== current) return;
     if (!Array.isArray(rows)) throw new Error("format");
     list.replaceChildren();
-    for (const service of rows) {
+    renderLaunch(rows);
+    const ordered = [...rows].sort((a,b) => Number(b.id === "jellyfin") - Number(a.id === "jellyfin"));
+    for (const service of ordered) {
       if (typeof service.name !== "string" || !Object.hasOwn(labels, service.status)) continue;
       const item = document.createElement("li");
       item.textContent = service.name + ": " + labels[service.status];
