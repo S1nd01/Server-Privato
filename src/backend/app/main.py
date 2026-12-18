@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import access, accounts, backup, desired, login_history, stats, tailscale
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
+from .homarr_controls import controls_app
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
 
 
@@ -44,6 +45,7 @@ app = FastAPI(
 app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
+app.mount("/controls", controls_app, name="homarr-controls")
 
 
 @app.exception_handler(RequestValidationError)
