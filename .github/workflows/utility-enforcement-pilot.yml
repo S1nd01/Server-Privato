@@ -1,0 +1,75 @@
+name: Utility and enforcement isolated checks
+on:
+  push:
+    branches: [pilot/utility-enforcement-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  utility-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [changedetection, n8n]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate isolation and start only target service
+        env:
+          SERVICE: ${{ matrix.service }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B pilots/utility-stack/check_config.py
+          case "$SERVICE" in
+            changedetection) image=dgtlmoon/changedetection.io:0.71.4; var=CHANGEDETECTION_IMAGE ;;
+            n8n) image=docker.n8n.io/n8nio/n8n:3.6.8; var=N8N_IMAGE ;;
+          esac
+          docker pull "$image"
+          digest=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')
+          echo "Verified candidate image: $digest"
+          dir=$(mktemp -d); chmod 700 "$dir"; umask 077
+          trap 'docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml stop "$SERVICE" || true' EXIT
+          openssl rand -hex 32 > "$dir/n8n-key"; chmod 444 "$dir/n8n-key" # isolated random fixture, readable inside rootless image only; parent dir private
+          cp pilots/utility-stack/images.lock.env "$dir/pilot.env"
+          printf 'CHANGEDETECTION_IMAGE=dgtlmoon/changedetection.io:0.71.4\nN8N_IMAGE=docker.n8n.io/n8nio/n8n:3.6.8\nPILOT_N8N_KEY_FILE=%s\nPILOT_VIKUNJA_JWT=%s\n%s=%s\n' "$dir/n8n-key" "$(openssl rand -hex 32)" "$var" "$digest" >> "$dir/pilot.env"
+          bash pilots/utility-stack/probe.sh "$SERVICE" "$dir/pilot.env"
+  backrest-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Isolated Backrest liveness, never a production repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          f=pilots/enforcement/backrest/compose.yaml
+          docker compose -f "$f" config --quiet
+          docker pull garethgeorge/backrest:v1.15.1
+          docker image inspect garethgeorge/backrest:v1.15.1 --format '{{index .RepoDigests 0}}'
+          trap 'docker compose -f "$f" stop backrest || true' EXIT
+          docker compose -f "$f" up -d --no-deps --pull never backrest
+          cid=$(docker compose -f "$f" ps -q backrest)
+          addr=$(docker inspect "$cid" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
+          test -n "$addr"
+          for i in $(seq 1 50); do
+            if curl --noproxy '*' -fsS --max-time 3 "http://$addr:9898/" >/dev/null; then
+              echo 'Backrest HTTP OK (not a restore or auth test)'; exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+  scan-known-images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Vulnerability gate for pinned images (no daemon access inside scanner)
+        run: bash pilots/enforcement/scan-locked-images.sh pilots/utility-stack/images.lock.env

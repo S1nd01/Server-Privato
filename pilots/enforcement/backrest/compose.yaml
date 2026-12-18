@@ -1,0 +1,32 @@
+# No live paths or secrets. Private synthetic repository only.
+name: homeserver-backrest-pilot
+services:
+  backrest:
+    image: ${BACKREST_IMAGE:-garethgeorge/backrest:v1.15.1}
+    restart: 'no'
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: '0.5'
+    pids_limit: 128
+    environment:
+      BACKREST_PORT: 0.0.0.0:9898
+      BACKREST_DATA: /data
+      BACKREST_CONFIG: /config/config.json
+      XDG_CACHE_HOME: /cache
+      TZ: Europe/Rome
+    networks: [isolated]
+    volumes:
+      - ./fixture:/userdata:ro
+      - data:/data
+      - config:/config
+      - cache:/cache
+      - repository:/repos
+      - restore:/restore
+networks:
+  isolated: {internal: true}
+volumes:
+  data:
+  config:
+  cache:
+  repository:
+  restore:

@@ -1,0 +1,87 @@
+# Local-host-only disposable trial; never merge this file into production as-is.
+name: homeserver-utility-pilot
+x-base: &base
+  restart: 'no'
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  logging:
+    driver: json-file
+    options: {max-size: '5m', max-file: '2'}
+services:
+  it-tools:
+    <<: *base
+    image: ${IT_TOOLS_IMAGE:?Use verified image digest}
+    mem_limit: 128m
+    cpus: '0.5'
+    networks: [it-tools]
+  excalidraw:
+    <<: *base
+    image: ${EXCALIDRAW_IMAGE:?Use verified image digest}
+    mem_limit: 128m
+    cpus: '0.5'
+    networks: [excalidraw]
+  vikunja:
+    <<: *base
+    image: ${VIKUNJA_IMAGE:?Use verified image digest}
+    mem_limit: 384m
+    cpus: '0.7'
+    networks: [vikunja]
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: http://vikunja:3456/
+      VIKUNJA_SERVICE_JWTSECRET: ${PILOT_VIKUNJA_JWT:?Generate dedicated pilot secret}
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: 'false'
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+    volumes: [vikunja-db:/db, vikunja-files:/app/vikunja/files]
+  changedetection:
+    <<: *base
+    image: ${CHANGEDETECTION_IMAGE:?Use verified image digest}
+    mem_limit: 512m
+    cpus: '0.7'
+    networks: [changedetection]
+    environment:
+      FETCH_WORKERS: '2'
+      PROCESSOR_MAX_RUNTIME_SECONDS: '120'
+      MINIMUM_SECONDS_RECHECK_TIME: '300'
+      TZ: Europe/Rome
+    volumes: [changedetection-data:/datastore]
+  n8n:
+    <<: *base
+    image: ${N8N_IMAGE:?Use verified image digest}
+    mem_limit: 768m
+    cpus: '1.0'
+    networks: [n8n]
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: '5678'
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'true'
+      N8N_SECURE_COOKIE: 'true'
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: 'true'
+      N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: 'true'
+      N8N_COMMUNITY_PACKAGES_ENABLED: 'false'
+      N8N_PUBLIC_API_DISABLED: 'true'
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      N8N_VERSION_NOTIFICATIONS_ENABLED: 'false'
+      N8N_TEMPLATES_ENABLED: 'false'
+      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.localFileTrigger","n8n-nodes-base.readWriteFile"]'
+      TZ: Europe/Rome
+      GENERIC_TIMEZONE: Europe/Rome
+    volumes: [n8n-data:/home/node/.n8n]
+    secrets: [n8n_encryption_key]
+networks:
+  it-tools: {internal: true}
+  excalidraw: {internal: true}
+  vikunja: {internal: true}
+  changedetection: {internal: true}
+  n8n: {internal: true}
+volumes:
+  vikunja-db:
+  vikunja-files:
+  changedetection-data:
+  n8n-data:
+secrets:
+  n8n_encryption_key:
+    file: ${PILOT_N8N_KEY_FILE:?Generate dedicated pilot key file}
