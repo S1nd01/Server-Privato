@@ -164,7 +164,7 @@ def run(root):
                         frame = page.frame_locator('iframe[title="Controlli"]')
                         status = frame.locator("#status")
                         def check(button, value):
-                            frame.get_by_role("button", name=button).click()
+                            frame.get_by_role("button", name=button, exact=True).click()
                             from playwright.sync_api import expect
                             expect(status).to_have_text(value)
                         check("Servizi", "services:401")
