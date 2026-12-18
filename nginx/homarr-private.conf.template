@@ -87,7 +87,7 @@ server {
     proxy_set_header Tailscale-App-Capabilities "";
     proxy_set_header Authorization "";
     proxy_set_header X-API-Token "";
-    location ~ ^/controls/(?:controls\.(?:js|css))?$ {
+    location ~ ^/controls/(?:widget\.css|runtime\.js|management\.js|metrics\.js)?$ {
         limit_except GET { deny all; }
         proxy_pass http://backend:8000;
     }
