@@ -1,0 +1,211 @@
+name: Homarr official musl archive runtime experiment
+on:
+  push:
+    branches: [pilot/homarr-alpine-archive]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/backend/requirements.txt playwright==1.58.0 bcrypt==5.0.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Build digest-pinned source without wget
+        run: bash pilots/homarr/rebuild-hardened.sh "$RUNNER_TEMP/homarr-hardened-src"
+      - name: Load unmodified ABI extractor from the pinned upstream tree
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/homarr-hardened-src"
+          test "$(git -C "$upstream" rev-parse HEAD)" = c2a11834bd411e8fc962be6d7a4ad6ee4f430770
+          mkdir -p .github/actions deployments
+          cp -a "$upstream/.github/actions/extract-build-artifact" .github/actions/
+          cp -a "$upstream/.github/actions/prebuilt-debian" .github/actions/
+          cp -a "$upstream/deployments/prebuilt-debian" deployments/
+      - name: Build Alpine and Debian archives with upstream ABI validation
+        uses: ./.github/actions/extract-build-artifact
+        with:
+          digest: homarr-hardened:ci
+          architecture: amd64
+          release-tag: v2.16.0
+          repository: homarr-labs/homarr
+          token: ${{ github.token }}
+          upload: 'false'
+      - name: Wrap the ABI-validated archive in a signed Alpine runtime
+        id: candidate
+        run: |
+          set -euo pipefail
+          archive=$(find "$RUNNER_TEMP" -path '*/homarr-archive-amd64.*/build-alpine-amd64.tar.gz' -print -quit)
+          test -f "$archive"
+          sha256sum "$archive"
+          work=$(mktemp -d)
+          cp "$archive" "$work/"
+          cp pilots/homarr/Dockerfile.alpine-archive "$work/Dockerfile"
+          redis=redis:8.8.4-alpine
+          digest=$(docker buildx imagetools inspect "$redis" | awk '/^Digest:/ {print $2; exit}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "Redis image: $redis@$digest"
+          docker build --progress plain --build-arg "REDIS_IMAGE=$redis@$digest" --tag homarr-alpine:ci "$work"
+          docker tag homarr-alpine:ci homarr-hardened:ci
+          docker pull "$redis@$digest"
+          docker tag "$redis@$digest" homarr-alpine-redis-origin:ci
+          docker image inspect homarr-alpine:ci "$redis@$digest" > homarr-alpine-image-provenance.json
+      - name: Test full restricted runtime and private browser UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx-light
+          fi
+          name=homarr-hardened-ci
+          net=homarr-hardened-ci
+          python_bin=$(command -v python)
+          fixture=$(mktemp -d)
+          cleanup() {
+            code=$?
+            if [[ "$code" != 0 ]]; then
+              docker logs --tail 60 "$name" 2>&1 || true
+              if [[ -f "$fixture/error.log" ]]; then sudo tail -30 "$fixture/error.log"; fi
+            fi
+            sudo nginx -p "$fixture/" -c "$fixture/nginx.conf" -s quit 2>/dev/null || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            docker network rm "$net" >/dev/null 2>&1 || true
+            sudo rm -rf "$fixture"
+            exit "$code"
+          }
+          trap cleanup EXIT
+          docker network create "$net" >/dev/null
+          umask 077
+          openssl rand -hex 32 > "$fixture/encryption"
+          openssl rand -base64 32 > "$fixture/auth"
+          sudo chown 10001:10001 "$fixture/encryption" "$fixture/auth"
+          mkdir "$fixture/appdata"
+          sudo chown 10001:10001 "$fixture/appdata"
+          container() {
+            docker run -d --name "$name" --network "$net" --memory=1g --pids-limit=256 \
+              --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+              --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=0700 \
+              --tmpfs /run/nginx:rw,noexec,nosuid,nodev,size=256m,uid=10001,gid=10001,mode=0700 \
+              --tmpfs /app/apps/nextjs/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=0700 \
+              -p 127.0.0.1:17575:7575 -e AUTH_PROVIDERS=credentials \
+              -e SECRET_ENCRYPTION_KEY_FILE=/run/secrets/encryption -e AUTH_SECRET_FILE=/run/secrets/auth \
+              -v "$fixture/encryption:/run/secrets/encryption:ro" -v "$fixture/auth:/run/secrets/auth:ro" \
+              -v "$fixture/appdata:/appdata" homarr-hardened:ci
+          }
+          container
+          wait_for_homarr() {
+            for _ in $(seq 1 60); do
+              if curl -fsS --max-time 2 http://127.0.0.1:17575/api/health/live >/dev/null 2>&1; then return; fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_homarr
+          docker stop "$name"
+          sudo "$python_bin" pilots/homarr/test_native_runtime.py seed "$fixture/appdata/db/db.sqlite"
+          docker rm "$name"
+          container
+          wait_for_homarr
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=homarr.homeserver.test \
+            -keyout "$fixture/key.pem" -out "$fixture/cert.pem" 2>/dev/null
+          echo '127.0.0.1 homarr.homeserver.test panel.homeserver.test' | sudo tee -a /etc/hosts >/dev/null
+          cat >"$fixture/nginx.conf" <<EOF
+          pid $fixture/nginx.pid;
+          error_log $fixture/error.log;
+          events {}
+          http {
+            access_log off;
+            server {
+              listen 127.0.0.1:17443 ssl;
+              server_name homarr.homeserver.test;
+              ssl_certificate $fixture/cert.pem;
+              ssl_certificate_key $fixture/key.pem;
+              location / {
+                proxy_pass http://127.0.0.1:17575;
+                proxy_set_header Host \$http_host;
+                proxy_set_header X-Forwarded-Host \$http_host;
+                proxy_set_header X-Forwarded-Proto https;
+                proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+              }
+            }
+          }
+          EOF
+          sudo nginx -p "$fixture/" -c "$fixture/nginx.conf"
+          python pilots/homarr/test_native_runtime.py
+          docker inspect "$name" > "$fixture/inspect.json"
+          python pilots/homarr/verify-hardened.py "$fixture/inspect.json"
+          docker exec "$name" sh -ec '
+            for status in /proc/[0-9]*/status; do
+              awk '\''/^Uid:|^Gid:/ {if ($2 != 10001 || $3 != 10001) exit 1}
+                        /^CapEff:|^CapBnd:/ {if ($2 !~ /^0+$/) exit 1}
+                        /^NoNewPrivs:/ {if ($2 != 1) exit 1}'\'' "$status" || [ ! -e "$status" ] || exit 1
+            done
+            ! command -v sqlite3
+            if apk info -e wget; then exit 1; fi # BusyBox may provide its own wget applet
+          '
+          docker run --rm --network "$net" --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --entrypoint node homarr-hardened:ci \
+            -e 'const net=require("node:net"); const host=process.argv[1]; async function run(){
+              const health=await fetch("http://"+host+":7575/api/health/live");
+              if(!health.ok) throw Error("frontend inaccessible");
+              for(const port of [3000,3001,6379]) await new Promise((ok,fail)=>{
+                const s=net.connect({host,port}); s.setTimeout(3000);
+                s.on("connect",()=>{s.destroy();fail(Error("Internal socket exposed: "+port))});
+                s.on("error",e=>e.code==="ECONNREFUSED"?ok():fail(e));
+                s.on("timeout",()=>{s.destroy();fail(Error("Internal reachability check timed out"))});
+              });
+              const ws=new WebSocket("ws://"+host+":7575/websockets");
+              await new Promise((ok,fail)=>{const t=setTimeout(()=>fail(Error("websocket timeout")),5000);
+                ws.onopen=()=>{clearTimeout(t);ws.close();ok()};ws.onerror=fail});
+            } run().catch(e=>{console.error(e);process.exit(1)})' "$name"
+          docker stop "$name"
+          docker rm "$name"
+          container
+          wait_for_homarr
+          python pilots/homarr/verify-hardened.py --persisted
+      - name: Generate retained CycloneDX inventory of the exact candidate
+        if: always() && steps.candidate.outcome == 'success'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: homarr-alpine:ci
+          format: cyclonedx
+          scan-type: image
+          output: homarr-alpine.sbom.json
+      - name: Upload CycloneDX inventory
+        if: always() && steps.candidate.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: homarr-alpine-cyclonedx
+          path: |
+            homarr-alpine.sbom.json
+            homarr-alpine-image-provenance.json
+      - name: Strict Trivy scan of separately tracked Redis origin
+        if: always() && steps.candidate.outcome == 'success'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: homarr-alpine-redis-origin:ci
+          format: table
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '1'
+      - name: Strict Trivy scan of the exact exercised image
+        if: always() && steps.candidate.outcome == 'success'
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: homarr-alpine:ci
+          format: table
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '1'
