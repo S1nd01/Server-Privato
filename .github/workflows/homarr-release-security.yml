@@ -1,0 +1,22 @@
+name: Homarr release security gate
+on:
+  push:
+    branches: [pilot/homarr-release-gate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Scan immutable Homarr runtime
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
+          format: table
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '1'
