@@ -67,8 +67,8 @@ def seed_native_board(path):
 def controls(root):
     accounts.DB = root / "accounts.sqlite3"
     passwords = {name: secrets.token_urlsafe(24) for name in BOARDS}
-    for username, password in passwords.items():
-        accounts.save_user(username, password, admin=username == "pilot-admin", services=("jellyfin",))
+    accounts.save_user("pilot-admin", passwords["pilot-admin"], admin=True)
+    accounts.save_user("pilot-standard", passwords["pilot-standard"], services=("jellyfin",))
     cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
                     "-subj", f"/CN={PANEL}", "-keyout", str(key), "-out", str(cert)],
