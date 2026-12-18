@@ -209,6 +209,10 @@ def browser_check(root):
                     expect(frame.locator("#status")).to_have_text(value)
 
                 check("Servizi", "services:401")
+                refresh = frame.get_by_role("button", name="Aggiorna monitoraggio")
+                refresh.click()
+                expect(frame.locator("#monitor-message")).to_contain_text("Dati non disponibili")
+                expect(frame.locator("#monitor-services li")).to_have_count(0)
                 if admin:
                     check("Backup", "backup:401")
                 frame.get_by_label("Utente").fill(username)
@@ -216,6 +220,23 @@ def browser_check(root):
                 check("Accedi", "login:200")
                 expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
+                refresh.click()
+                expect(frame.get_by_text("Jellyfin: Attivo", exact=True)).to_be_visible()
+                stats_status = frame.locator("body").evaluate(
+                    "async () => (await fetch('/api/stats', {cache: 'no-store'})).status"
+                )
+                assert stats_status == (200 if admin else 403)
+                if admin:
+                    expect(frame.get_by_role("heading", name="Risorse host")).to_be_visible()
+                    expect(frame.get_by_role("img", name="Grafico CPU")).to_be_visible()
+                    expect(frame.get_by_role("img", name="Grafico RAM")).to_be_visible()
+                    expect(frame.locator("#chart-cpu polyline")).to_have_attribute("points", "4,34 5,34")
+                    expect(frame.locator("#value-ram")).to_have_text("37.5%")
+                    refresh.click()
+                    expect(frame.locator("#chart-cpu polyline")).to_have_attribute("points", "4,34 14,34")
+                else:
+                    expect(frame.locator("#monitor-services li")).to_have_count(1)
+                    expect(frame.get_by_role("heading", name="Risorse host")).to_have_count(0)
                 for button, prefix, path in [("Utenti", "users", "users"),
                         ("Backup", "backup", "backup/trigger"),
                         ("Riavvia servizio", "control", "services/jellyfin/restart")]:
@@ -231,6 +252,8 @@ def browser_check(root):
                         assert direct == 403
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
+                expect(frame.get_by_role("img", name="Grafico CPU")).to_have_count(0)
+                expect(frame.locator("#monitor-services li")).to_have_count(0)
                 check("Servizi", "services:401")
                 if not admin:
                     restricted = BOARDS["pilot-admin"]

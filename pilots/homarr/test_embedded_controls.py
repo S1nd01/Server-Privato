@@ -49,7 +49,7 @@ for (const [id, route, post] of [
   button.onclick = async () => {
     const result = await api(route, post ? {} : undefined);
     statusText.textContent = id + ":" + result.status +
-      (id === "services" && result.ok ? ":" + (await result.json()).join(",") : "");
+      (id === "services" && result.ok ? ":" + (await result.json()).map(item => item.id).join(",") : "");
   };
 }
 """
@@ -57,8 +57,24 @@ FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
 <button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>"""
+<button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>__MONITOR__"""
 
+MONITOR = """<section aria-label="Monitoraggio">
+  <h2>Stato servizi</h2><button id="refresh-monitor" type="button">Aggiorna monitoraggio</button>
+  <p id="monitor-message" role="status"></p><ul id="monitor-services"></ul>
+  __RESOURCE_CHARTS__
+</section><script src="/metrics-widget.js" defer></script>"""
+RESOURCE_CHARTS = """<div id="monitor-resources" hidden>
+  <h2>Risorse host</h2>
+  <p>CPU: <output id="value-cpu"></output></p>
+  <svg id="chart-cpu" role="img" aria-label="Grafico CPU" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#2563eb" stroke-width="2" fill="none" />
+  </svg>
+  <p>RAM: <output id="value-ram"></output></p>
+  <svg id="chart-ram" role="img" aria-label="Grafico RAM" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#15803d" stroke-width="2" fill="none" />
+  </svg>
+</div>"""
 def make_app(port, homarr_port=None):
     app = FastAPI()
     events = []
@@ -89,13 +105,23 @@ def make_app(port, homarr_port=None):
     def widget(request: Request):
         admin_controls = ('<button id="users">Utenti</button><button id="backup">Backup</button>'
                           '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
-        return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls), headers={"Content-Security-Policy":
+        return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls).replace(
+            "__MONITOR__", MONITOR.replace("__RESOURCE_CHARTS__", RESOURCE_CHARTS if request.url.path == "/widget" else "")), headers={"Content-Security-Policy":
             "default-src 'none'; script-src 'self'; connect-src 'self'; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
 
     @app.get("/widget.js")
     def script():
         return PlainTextResponse(SCRIPT, media_type="application/javascript")
+
+    @app.get("/metrics-widget.js")
+    def metrics_script():
+        script = Path(__file__).with_name("metrics-widget.js").read_text(encoding="utf-8")
+        return PlainTextResponse(script, media_type="application/javascript")
+
+    @app.get("/api/stats", dependencies=[Depends(auth.require_access)])
+    def stats_fixture():
+        return {"host": {"cpu_percent": 37.5, "mem_used": 3, "mem_total": 8}}
 
     @app.post("/api/session/login", dependencies=[Depends(auth.require_access)])
     def login(payload: dict, response: Response):
@@ -109,7 +135,9 @@ def make_app(port, homarr_port=None):
     @app.get("/api/services", dependencies=[Depends(auth.require_access)])
     def services(req: Request):
         user = req.state.user
-        return sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+        allowed = sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+        return [{"id": name, "name": "Jellyfin" if name == "jellyfin" else name,
+                 "status": "running" if name == "jellyfin" else "stopped"} for name in allowed]
 
     @app.get("/api/users", dependencies=[Depends(auth.require_access)])
     def users():
