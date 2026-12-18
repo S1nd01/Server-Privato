@@ -1,4 +1,6 @@
 """Native FastAPI routes with temporary identities and fake Docker effects."""
+import asyncio
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -154,6 +156,40 @@ class NativeTest(unittest.TestCase):
         revoke(self.db, self.identities["owner"][2], True)
         self.assertEqual(self.perform("owner", "GET", "/api/users", proof).status_code, 401)
         self.assertEqual(self.perform("owner", "GET", "/api/session").status_code, 200)
+
+    def test_bounded_tickets_and_failed_homarr_session(self):
+        proof = self.mint("owner", "GET", "/api/users")
+        del self.server.sessions[self.identities["owner"][1]]
+        self.assertEqual(self.perform("owner", "GET", "/api/users", proof).status_code, 401)
+        self.assertEqual(self.perform("owner", "GET", "/api/users", proof).status_code, 403)
+
+        async def purge():
+            entered = asyncio.Event()
+            delay = asyncio.Event()
+            ticks = 0
+            async def tick(_):
+                nonlocal ticks
+                ticks += 1
+                if ticks == 1:
+                    entered.set()
+                    await delay.wait()
+                else:
+                    await asyncio.Event().wait()
+            with patch.object(bridge, "sleep", tick), patch.object(bridge, "monotonic", return_value=100):
+                bridge._proofs["expired"] = (1, None)
+                bridge._proofs["live"] = (200, None)
+                task = asyncio.create_task(bridge.reap_expired_proofs())
+                await entered.wait()
+                delay.set()
+                # One completed tick, then block subsequent ticks.
+                await asyncio.sleep(0)
+                self.assertNotIn("expired", bridge._proofs)
+                self.assertIn("live", bridge._proofs)
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                self.assertEqual(bridge._proofs, {})
+        asyncio.run(purge())
 
     def test_preserve_mode_and_host_native_password(self):
         target = "/api/backup/jobs"
