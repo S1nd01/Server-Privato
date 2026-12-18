@@ -28,8 +28,21 @@ jobs:
       - name: Scan immutable image without daemon access or severity exceptions
         env:
           IMAGE: ${{ matrix.image }}
+          SERVICE: ${{ matrix.name }}
         run: |
           set -euo pipefail
+          if [[ "$SERVICE" == n8n ]]; then
+            dir=$(mktemp -d)
+            chmod 755 "$dir"
+            docker pull "$IMAGE"
+            docker save "$IMAGE" > "$dir/image.tar"
+            chmod 644 "$dir/image.tar"
+            docker run --rm --security-opt no-new-privileges:true --cap-drop ALL \
+              -v "$dir/image.tar:/input/image.tar:ro" \
+              aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --input /input/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+            exit 0
+          fi
           docker run --rm --security-opt no-new-privileges:true --cap-drop ALL \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image --platform linux/amd64 --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$IMAGE"
@@ -53,4 +66,8 @@ jobs:
           grep -v '^VIKUNJA_IMAGE=' pilots/utility-stack/images.lock.env > "$dir/pilot.env"
           printf 'VIKUNJA_IMAGE=%s\nPILOT_N8N_KEY_FILE=%s\nPILOT_VIKUNJA_JWT=%s\nCHANGEDETECTION_IMAGE=dgtlmoon/changedetection.io:0.71.4\nN8N_IMAGE=docker.n8n.io/n8nio/n8n:3.6.8\n' "$IMAGE" "$dir/unneeded-key" "$(openssl rand -hex 32)" >> "$dir/pilot.env"
           python3 -B pilots/utility-stack/check_config.py
-          bash pilots/utility-stack/probe.sh vikunja "$dir/pilot.env"
+          if ! bash pilots/utility-stack/probe.sh vikunja "$dir/pilot.env"; then
+            docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml ps -a vikunja
+            docker compose --env-file "$dir/pilot.env" -f pilots/utility-stack/compose.yaml logs --no-color --tail 60 vikunja
+            exit 1
+          fi
