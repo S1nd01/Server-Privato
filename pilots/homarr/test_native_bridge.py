@@ -47,7 +47,7 @@ class NativeTest(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(accounts, "DB", db).start()
         patch.dict("os.environ", {"HOMARR_BRIDGE_ENABLED": "1", "HOMARR_ORIGIN": HOMARR,
-                                  "HOMARR_CONTROLS_ORIGIN": CONTROLS,
+                                  "HOMARR_CONTROLS_WIDGET_ORIGIN": CONTROLS,
                                   "API_TOKEN": "legacy-is-not-real-" * 2}).start()
         patch.object(main.login_history, "daily_counts", return_value={}).start()
         self.fake_docker = Mock()
