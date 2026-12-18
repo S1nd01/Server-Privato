@@ -1,0 +1,12 @@
+# Opt-in staged overlay. See docs/pihole-tailnet-dns-migration.md before use.
+# No network, port, DNS upstream, Serve or Funnel changes.
+services:
+  pihole:
+    networks:
+      tools:
+        ipv4_address: ${PIHOLE_TOOLS_IPV4:-10.89.16.30}
+  tailscale:
+    environment:
+      # TS_ROUTES in the base stack is superseded when this overlay is selected.
+      # An optional comma-prefixed list preserves separately approved routes.
+      TS_ROUTES: "${PIHOLE_TOOLS_IPV4:-10.89.16.30}/32${TS_DNS_EXTRA_ROUTES:-}"
