@@ -28,14 +28,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Repack unchanged static files on current official Nginx
+        id: build
         env:
           NAME: ${{ matrix.name }}
           UPSTREAM: ${{ matrix.upstream }}
         run: |
           set -euo pipefail
-          docker pull nginx:stable-alpine-slim
-          runtime=$(docker image inspect nginx:stable-alpine-slim --format '{{index .RepoDigests 0}}')
-          test -n "$runtime"
+          runtime=nginx@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
           echo "Runtime digest: $runtime"
           docker build --network none --build-arg "UPSTREAM_IMAGE=$UPSTREAM" --build-arg "RUNTIME_IMAGE=$runtime" -t "$NAME:pilot" pilot/static-tools
       - name: Smoke via localhost
@@ -46,9 +45,9 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name "$NAME-smoke" -p 127.0.0.1:18088:80 "$NAME:pilot"
-          trap 'docker rm -f "$NAME-smoke" >/dev/null' EXIT
+          trap 'docker logs "$NAME-smoke" || true; docker rm -f "$NAME-smoke" >/dev/null' EXIT
           url=http://127.0.0.1:18088
-          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "$url/" > /tmp/home.html
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "$url/" > /tmp/home.html
           grep -iF "$TITLE" /tmp/home.html >/dev/null
           curl -fsS "$url$DEEP_PATH" > /tmp/deep.html
           cmp /tmp/home.html /tmp/deep.html
@@ -64,6 +63,7 @@ jobs:
           test "$(wc -c </tmp/app.js)" -gt 100
           ! cmp -s /tmp/home.html /tmp/app.js
       - name: Scan complete image with strict HIGH/CRITICAL gate
+        if: always() && steps.build.outcome == 'success'
         env:
           NAME: ${{ matrix.name }}
         run: |
