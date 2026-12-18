@@ -1,0 +1,39 @@
+name: Changedetection distro refresh experiment
+on:
+  push:
+    branches: [pilot/changedetection-distro-refresh]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-apt-refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Rebuild only Debian packages in an ephemeral image
+        run: |
+          set -euo pipefail
+          base=dgtlmoon/changedetection.io@sha256:444db9ddda32fbec09b1026d3f9664367209fa1376b7e4f6cb11660fff45eb05
+          docker pull --platform linux/amd64 "$base"
+          original_user=$(docker image inspect "$base" --format '{{.Config.User}}')
+          original_user=${original_user:-0}
+          [[ "$original_user" =~ ^[[:alnum:]_.:-]+$ ]]
+          dir=$(mktemp -d)
+          cat >"$dir/Dockerfile" <<'DOCKERFILE'
+          ARG BASE
+          FROM ${BASE}
+          ARG ORIGINAL_USER
+          USER 0
+          RUN apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update \
+              && DEBIAN_FRONTEND=noninteractive apt-get -y -o APT::Get::AllowUnauthenticated=false upgrade \
+              && dpkg-query -W openssl libssl3t64 libxml2 \
+              && rm -rf /var/lib/apt/lists/*
+          USER ${ORIGINAL_USER}
+          DOCKERFILE
+          docker build --platform linux/amd64 --build-arg "BASE=$base" --build-arg "ORIGINAL_USER=$original_user" -t changedetection-distro-pilot:ci "$dir"
+          docker save changedetection-distro-pilot:ci > "$dir/image.tar"
+          chmod 644 "$dir/image.tar"
+          docker run --rm --security-opt no-new-privileges:true --cap-drop ALL \
+            -v "$dir/image.tar:/input/image.tar:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /input/image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
