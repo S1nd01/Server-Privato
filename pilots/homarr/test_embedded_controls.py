@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from launcher_fixture import Launcher
+from launcher_fixture import Launcher, SERVICES, SERVICE_CATEGORIES
 from playwright.sync_api import sync_playwright
 import uvicorn
 
@@ -53,17 +53,36 @@ async function api(path, body) {
 const statusText = document.getElementById("status");
 const links = document.getElementById("launch-links");
 const launcher = links.dataset.origin;
-function renderLaunch(ids) {
+function renderLaunch(rows) {
   links.replaceChildren();
-  if (!launcher) return;
-  for (const [id, label] of [["jellyfin", "Jellyfin"], ["vaultwarden", "Vaultwarden"]]) {
-    if (!ids.includes(id) || (links.dataset.viewer === "true" && id !== "jellyfin")) continue;
-    const link = document.createElement("a");
+  if (!launcher || !rows.length) return;
+  const symbols = {Streaming:"▶", Foto:"▧", Downloader:"↓", Utility:"◇", Sicurezza:"⬡", Altro:"✦"};
+  const groups = new Map();
+  for (const service of rows) {
+    const {id, name, category, status} = service;
+    if (!/^[a-z0-9-]+$/.test(id) || !Object.hasOwn(symbols, category)) continue;
+    if (links.dataset.viewer === "true" && id !== "jellyfin") continue;
+    if (!groups.has(category)) {
+      const section = document.createElement("section"), h = document.createElement("h2"), grid = document.createElement("div");
+      section.className = "category";
+      h.textContent = category;
+      grid.className = "tiles";
+      section.append(h, grid);
+      links.append(section);
+      groups.set(category, grid);
+    }
+    const link = document.createElement("a"), icon = document.createElement("span");
+    const title = document.createElement("strong"), badge = document.createElement("small");
     link.href = launcher + "/__launch/" + id;
-    link.textContent = "Apri " + label;
+    link.setAttribute("aria-label", "Apri " + name);
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    links.append(link, document.createTextNode(" "));
+    icon.textContent = symbols[category]; icon.className = "tile-icon"; icon.setAttribute("aria-hidden", "true");
+    title.textContent = name;
+    badge.textContent = status === "running" ? "Attivo" : status === "stopped" ? "Fermo" : "Non disponibile";
+    badge.className = status === "running" ? "online" : status === "stopped" ? "offline" : "";
+    link.append(icon, title, badge);
+    groups.get(category).append(link);
   }
 }
 document.getElementById("login").onsubmit = async (e) => {
@@ -71,6 +90,12 @@ document.getElementById("login").onsubmit = async (e) => {
   const data = Object.fromEntries(new FormData(e.target));
   const result = await api("session/login", data);
   statusText.textContent = "login:" + result.status;
+  if (result.ok && launcher) {
+    e.target.reset();
+    e.target.hidden = true;
+    document.getElementById("admin-tools").open = false;
+    document.getElementById("refresh-monitor").click();
+  }
 };
 for (const [id, route, post] of [
   ["services", "services", false], ["users", "users", false],
@@ -81,23 +106,26 @@ for (const [id, route, post] of [
   if (!button) continue;
   button.onclick = async () => {
     const result = await api(route, post ? {} : undefined);
-    const ids = id === "services" && result.ok ? (await result.json()).map(row => row.id) : [];
+    const rows = id === "services" && result.ok ? (await result.json()) : [];
+    const ids = rows.map(row => row.id).sort();
     statusText.textContent = id + ":" + result.status +
       (id === "services" && result.ok ? ":" + ids.join(",") : "");
-    if (id === "services" || id === "logout") renderLaunch(ids);
+    if (id === "services" || id === "logout") renderLaunch(rows);
+    if (id === "logout" && result.ok) document.getElementById("login").hidden = false;
   };
 }
 """
-FRAME = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/visual-widget.css"><h1>Controlli</h1>__MONITOR__
+FRAME = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/visual-widget.css"><h1>Controlli</h1>__MONITOR__
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
-<button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>"""
+<div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div>
+<details id="admin-tools" open><summary>Comandi</summary><button id="services">Servizi</button>__ADMIN_CONTROLS__
+<button id="logout">Esci</button><output id="status"></output></details><script src="/widget.js"></script>"""
 
 MONITOR = """<section aria-label="Monitoraggio">
   <h2>Stato servizi</h2><button id="refresh-monitor" type="button">Aggiorna monitoraggio</button>
-  <p id="monitor-message" role="status"></p><ul id="monitor-services"></ul>
   __RESOURCE_CHARTS__
+  <p id="monitor-message" role="status"></p><ul id="monitor-services"></ul>
 </section><script src="/metrics-widget.js" defer></script>"""
 RESOURCE_CHARTS = """<div id="monitor-resources" hidden>
   <h2>Risorse host</h2>
@@ -156,18 +184,38 @@ def make_app(port, homarr_port=None, enable_launcher=False):
     @app.get("/visual-widget.css")
     def visual_widget_css():
         return Response("""
-          :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #17191e; color: #e8ebf3; }
-          body { max-width: 100%; margin: 0; padding: 12px; }
-          h1 { font-size: 1.15rem; margin: 0 0 8px; }
-          h2 { font-size: .95rem; margin: 8px 0; }
+          :root { color-scheme:dark; font-family:system-ui,sans-serif; background:#14161b; color:#e7edf7; }
+          * { box-sizing:border-box; }
+          body { margin:0; padding:16px; }
+          [hidden] { display:none !important; }
+          h1 { font-size:1.35rem; margin:0; letter-spacing:.02em; }
+          h2 { font-size:.84rem; margin:0 0 8px; color:#c8d6ed; }
+          section[aria-label="Monitoraggio"] { margin:8px 0; padding:10px; background:#1b2029; border:1px solid #293345; border-radius:12px; }
+          #refresh-monitor { float:right; }
+          #monitor-message { font-size:.72rem; color:#9eafca; margin:4px 0; }
+          #monitor-services { display:flex; gap:8px; overflow:hidden; padding:0; margin:5px 0 0; list-style:none; max-height:1.35rem; }
+          #monitor-services li { flex:0 0 auto; padding:1px 5px; background:#273243; border-radius:5px; font-size:.73rem; }
+          #monitor-resources:not([hidden]) { display:grid; grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:4px 8px; clear:both; }
+          #monitor-resources h2 { grid-column:1/-1; margin:3px 0 0; }
+          #monitor-resources p { margin:0; font-size:.83rem; font-weight:650; }
+          #monitor-resources svg { max-width:100%; height:24px; }
+          #launch-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0; }
+          .category { min-width:0; padding:8px; border:1px solid #293345; border-radius:10px; background:#1b2029; }
+          .category h2 { font-weight:700; letter-spacing:.035em; }
+          .tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+          .tiles a { min-width:0; min-height:48px; display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:5px; padding:4px 6px; border:1px solid #344462; border-radius:7px; color:#dcecff; background:#232b3a; text-decoration:none; }
+          .tiles a:hover, .tiles a:focus-visible { background:#2e405b; outline:2px solid #8bbff0; }
+          .tile-icon { grid-row:1/3; color:#92c6ff; font-size:1.1rem; text-align:center; }
+          .tiles strong { font-size:.73rem; line-height:1.15; overflow-wrap:anywhere; }
+          .tiles small { font-size:.64rem; color:#b6c1d0; line-height:1.1; }
+          .tiles small.online { color:#91e1b5; }
+          .tiles small.offline { color:#ffadae; }
+          #admin-tools { border:1px solid #293345; border-radius:8px; padding:7px; font-size:.78rem; }
+          summary { cursor:pointer; }
           form { display:flex; flex-wrap:wrap; gap:8px; }
-          input, button { max-width: 100%; margin: 3px; border: 1px solid #536984; border-radius: 6px; padding: 6px; }
-          #launch-links { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr)); gap: 6px; }
-          #launch-links a { color:#bcd8ff; background:#242a35; padding:6px; border-radius:6px; overflow-wrap:anywhere; }
-          #monitor-services { padding-inline-start: 20px; }
-          #monitor-resources:not([hidden]) { display:grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-          #monitor-resources h2 { grid-column:1/-1; }
-          #monitor-resources svg { max-width:100%; }
+          input, button { max-width:100%; margin:2px; border:1px solid #536984; border-radius:6px; padding:4px 6px; }
+          @media (max-width:750px) { #launch-links { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+          @media (max-width:480px) { body { padding:8px; } #launch-links { grid-template-columns:1fr; gap:6px; } }
         """, media_type="text/css")
 
     @app.get("/widget.js")
@@ -206,6 +254,10 @@ def make_app(port, homarr_port=None, enable_launcher=False):
             native_admin = launch.consume_operation(req, user, "list")
             if not native_admin or user["role"] != "admin":
                 allowed = [name for name in allowed if name == "jellyfin"]
+            else:
+                allowed = list(SERVICES)
+            return [{"id": sid, "name": SERVICES[sid], "category": SERVICE_CATEGORIES[sid],
+                     "status": "stopped" if sid in {"immich-ml", "plex"} else "running"} for sid in allowed]
         return [{"id": name, "name": name.title(),
                  "status": "running" if name == "jellyfin" else "stopped"} for name in allowed]
 
