@@ -88,11 +88,11 @@ for (const [id, route, post] of [
   };
 }
 """
-FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
+FRAME = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/visual-widget.css"><h1>Controlli</h1>__MONITOR__
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
 <button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>__MONITOR__"""
+<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>"""
 
 MONITOR = """<section aria-label="Monitoraggio">
   <h2>Stato servizi</h2><button id="refresh-monitor" type="button">Aggiorna monitoraggio</button>
@@ -150,8 +150,25 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                             .replace("__VIEWER__", "true" if request.url.path.endswith("/viewer") else "false")
                             .replace("__MONITOR__", MONITOR.replace("__RESOURCE_CHARTS__",
                                 RESOURCE_CHARTS if request.url.path == "/widget" else "")), headers={"Content-Security-Policy":
-            f"default-src 'none'; script-src 'self'; connect-src 'self' {trusted_origin if launch else ''}; "
+            f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' {trusted_origin if launch else ''}; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
+
+    @app.get("/visual-widget.css")
+    def visual_widget_css():
+        return Response("""
+          :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #17191e; color: #e8ebf3; }
+          body { max-width: 100%; margin: 0; padding: 12px; }
+          h1 { font-size: 1.15rem; margin: 0 0 8px; }
+          h2 { font-size: .95rem; margin: 8px 0; }
+          form { display:flex; flex-wrap:wrap; gap:8px; }
+          input, button { max-width: 100%; margin: 3px; border: 1px solid #536984; border-radius: 6px; padding: 6px; }
+          #launch-links { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr)); gap: 6px; }
+          #launch-links a { color:#bcd8ff; background:#242a35; padding:6px; border-radius:6px; overflow-wrap:anywhere; }
+          #monitor-services { padding-inline-start: 20px; }
+          #monitor-resources:not([hidden]) { display:grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+          #monitor-resources h2 { grid-column:1/-1; }
+          #monitor-resources svg { max-width:100%; }
+        """, media_type="text/css")
 
     @app.get("/widget.js")
     def script():
