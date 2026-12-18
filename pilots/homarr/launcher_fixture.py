@@ -1,18 +1,19 @@
 """Disposable role-intersection launcher; no live service addresses or operations."""
 from dataclasses import dataclass
+from html import escape
 import http.client
 import json
 import re
 import secrets
 from threading import Lock
 from time import monotonic
-from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
 SERVICES = {"jellyfin": "Jellyfin", "vaultwarden": "Vaultwarden"}
 HOMARR_COOKIE = "homarr.session-token"
+ARRIVAL_COOKIE = "pilot_service_arrival"
 COOKIE_TOKEN = re.compile(r"[A-Za-z0-9._~%=-]{16,512}")
 
 
@@ -97,7 +98,19 @@ class Launcher:
         if not admin and sid != "jellyfin":
             raise HTTPException(403)
         ticket = self.launches.issue((name, admin, sid))
-        return redirect(self.panel_origin + "/api/services?" + urlencode({"open": sid, "ticket": ticket}))
+        nonce = secrets.token_urlsafe(24)
+        action = escape(self.panel_origin + "/api/service-launch/complete", quote=True)
+        return HTMLResponse(
+            f'<!doctype html><meta charset="utf-8"><title>Avvio servizio</title>'
+            f'<form id="handoff" method="post" action="{action}">'
+            f'<input type="hidden" name="service" value="{escape(sid, quote=True)}">'
+            f'<input type="hidden" name="ticket" value="{escape(ticket, quote=True)}">'
+            '<button>Continua</button></form>'
+            f'<script nonce="{nonce}">document.getElementById("handoff").submit()</script>',
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "origin",
+                     "Content-Security-Policy": "default-src 'none'; base-uri 'none'; "
+                     f"frame-ancestors 'none'; form-action {self.panel_origin}; script-src 'nonce-{nonce}'"}
+        )
 
     def grants(self, user, admin, sid):
         if not user or user["id"] is None:
@@ -109,21 +122,31 @@ class Launcher:
         if user["role"] != "admin" and sid not in self.accounts.grants(user["id"]):
             raise HTTPException(403)
 
-    def complete(self, req, user, sid, ticket):
+    def complete(self, req, sid, ticket):
+        user = self.accounts.current(req.cookies.get(self.accounts.COOKIE))
+        if not user:
+            raise HTTPException(401)
         name, admin, target = self.launches.take(ticket)
         if user["username"] != name or target != sid:
             raise HTTPException(403)
         self.grants(user, admin, sid)
         nonce = self.arrivals.issue((user["id"], sid, admin))
-        return redirect(self.panel_origin + f"/api/fixture-service/{sid}?" + urlencode({"ticket": nonce}))
+        path = f"/api/fixture-service/{sid}"
+        response = redirect(self.panel_origin + path)
+        response.set_cookie(ARRIVAL_COOKIE, nonce, max_age=15, path=path,
+                            secure=True, httponly=True, samesite="strict")
+        return response
 
-    def arrival(self, req, sid, nonce):
+    def arrival(self, req, sid):
         user = self.accounts.current(req.cookies.get(self.accounts.COOKIE))
         if not user:
             raise HTTPException(401)
-        uid, target, admin = self.arrivals.take(nonce)
+        uid, target, admin = self.arrivals.take(req.cookies.get(ARRIVAL_COOKIE))
         if uid != user["id"] or target != sid:
             raise HTTPException(403)
         self.grants(user, admin, sid)
-        return PlainTextResponse("SYNTHETIC LAUNCH: " + SERVICES[sid], headers={
+        response = PlainTextResponse("SYNTHETIC LAUNCH: " + SERVICES[sid], headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        response.delete_cookie(ARRIVAL_COOKIE, path=f"/api/fixture-service/{sid}",
+                               secure=True, httponly=True, samesite="strict")
+        return response

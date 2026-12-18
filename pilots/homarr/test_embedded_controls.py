@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -92,7 +92,9 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                 and not (launch and host == HOMARR and path.startswith("/__launch/"))):
             return Response(status_code=404)
         if path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
-            if request.headers.get("origin") != panel_origin:
+            expected_origin = (trusted_origin if launch and path == "/api/service-launch/complete"
+                               else panel_origin)
+            if request.headers.get("origin") != expected_origin:
                 return Response(status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -129,12 +131,12 @@ def make_app(port, homarr_port=None, enable_launcher=False):
         return {"role": user["role"]}
 
     @app.get("/api/services", dependencies=[Depends(auth.require_access)])
-    def services(req: Request, open: str | None = None, ticket: str | None = None):
+    def services(req: Request, open: str | None = None):
         user = req.state.user
         if open is not None:
             if not launch:
                 raise HTTPException(404)
-            return launch.complete(req, user, open, ticket)
+            raise HTTPException(403)
         return sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
 
     @app.get("/api/users", dependencies=[Depends(auth.require_access)])
@@ -164,9 +166,26 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                 raise HTTPException(404)
             return launch.start(req, sid)
 
+        @app.post("/api/service-launch/complete")
+        async def launch_complete(req: Request):
+            if req.headers.get("content-type") != "application/x-www-form-urlencoded":
+                raise HTTPException(400)
+            body = bytearray()
+            async for chunk in req.stream():
+                body.extend(chunk)
+                if len(body) > 1024:
+                    raise HTTPException(413)
+            try:
+                fields = parse_qs(body.decode("ascii"), strict_parsing=True, max_num_fields=2)
+                if set(fields) != {"service", "ticket"} or any(len(v) != 1 for v in fields.values()):
+                    raise ValueError()
+            except ValueError:
+                raise HTTPException(400) from None
+            return launch.complete(req, fields["service"][0], fields["ticket"][0])
+
         @app.get("/api/fixture-service/{sid}")
-        def launch_destination(req: Request, sid: str, ticket: str | None = None):
-            return launch.arrival(req, sid, ticket)
+        def launch_destination(req: Request, sid: str):
+            return launch.arrival(req, sid)
 
     return app, events
 

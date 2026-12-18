@@ -188,9 +188,25 @@ def launch_as_browser(ctx, frame, text, expected):
         frame.get_by_role("link", name="Apri " + text, exact=True).click()
     popup = popup_info.value
     expect(popup.get_by_text(expected, exact=True)).to_be_visible(timeout=15000)
-    assert popup.url.startswith(PANEL_HOME + "/api/fixture-service/")
+    assert popup.url.startswith(PANEL_HOME + "/api/fixture-service/") and "?" not in popup.url
     assert popup.reload().status == 403  # final URL is not reusable
     popup.close()
+
+
+def navigate_launch(ctx, sid, expected):
+    page = ctx.new_page()
+    # Either the Homarr-side gate rejects the link immediately, or the real
+    # browser submits the token contained in the one-use handoff form.
+    with page.expect_response(lambda r: (
+        r.url.startswith(PANEL_HOME + "/api/fixture-service/") or
+        (r.url == PANEL_HOME + "/api/service-launch/complete" and r.status != 303) or
+        (r.url == HOME + "/__launch/" + sid and r.status != 200)
+    ), timeout=15000) as receipt:
+        page.goto(HOME + "/__launch/" + sid)
+    response = receipt.value
+    assert response.status == expected, (response.status, sid, response.url)
+    assert "?" not in response.url
+    page.close()
 
 
 def browser_check(root):
@@ -257,6 +273,10 @@ def browser_check(root):
                 expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
                 launcher_denials(ctx)
+                forged = ctx.request.post(PANEL_HOME + "/api/service-launch/complete",
+                    headers={"Origin": PANEL_HOME, "Content-Type": "application/x-www-form-urlencoded"},
+                    data="service=jellyfin&ticket=not-allowed")
+                assert forged.status == 403
                 for cookie in ctx.cookies():
                     if cookie["name"] == accounts.COOKIE:
                         assert cookie["domain"] == PANEL and cookie["httpOnly"] and cookie["sameSite"] == "Strict"
@@ -296,16 +316,16 @@ def browser_check(root):
                 homarr_login(ctx.new_page(), username, BOARDS["pilot-standard"])
                 panel_login_api(ctx, username, passwords[username])
                 # Same username with different effective roles cannot launch privileged destinations.
-                assert ctx.request.get(HOME + "/__launch/vaultwarden").status == 403
-                assert ctx.request.get(HOME + "/__launch/jellyfin").status == 200
+                navigate_launch(ctx, "vaultwarden", 403)
+                navigate_launch(ctx, "jellyfin", 200)
                 ctx.close()
 
             ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
             homarr_login(ctx.new_page(), "pilot-standard", BOARDS["pilot-standard"])
             # Authenticated Homarr alone does not grant panel service access.
-            assert ctx.request.get(HOME + "/__launch/jellyfin").status == 401
+            navigate_launch(ctx, "jellyfin", 401)
             panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
-            assert ctx.request.get(HOME + "/__launch/jellyfin").status == 403
+            navigate_launch(ctx, "jellyfin", 403)
             ctx.close()
         assert events == ["synthetic backup", "synthetic restart"]
 
