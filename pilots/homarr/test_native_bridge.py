@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
-from app import accounts, backup, homarr_bridge as bridge, main
+from app import accounts, auth, backup, homarr_bridge as bridge, main
 from provision_identity import migrate, pair, revoke
 
 import sqlite3
@@ -48,6 +48,7 @@ class NativeTest(unittest.TestCase):
         self.db = db
         self.addCleanup(patch.stopall)
         patch.object(accounts, "DB", db).start()
+        patch.object(auth, "_fails", {}).start()  # isolated synthetic deployment per test case
         patch.dict("os.environ", {"HOMARR_BRIDGE_ENABLED": "1", "HOMARR_ORIGIN": HOMARR,
                                   "HOMARR_CONTROLS_WIDGET_ORIGIN": CONTROLS,
                                   "API_TOKEN": "legacy-is-not-real-" * 2}).start()
