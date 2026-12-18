@@ -1,0 +1,56 @@
+name: Utility candidate security gate
+on:
+  push:
+    branches: [pilot/utility-security-refresh]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: vikunja
+            image: vikunja/vikunja@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
+          - name: n8n
+            image: docker.n8n.io/n8nio/n8n@sha256:e58f2e66fe8f22ddc13445a3eb7bdbb9417e68fb24565fd680b1db87767ede04
+          - name: changedetection
+            image: dgtlmoon/changedetection.io@sha256:444db9ddda32fbec09b1026d3f9664367209fa1376b7e4f6cb11660fff45eb05
+          - name: backrest
+            image: garethgeorge/backrest@sha256:6336dc6ec7d0daf4a2256235b1191e548d2d4d93bbd038e92fbb912822a37e5d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scan immutable image without daemon access or severity exceptions
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          docker run --rm --security-opt no-new-privileges:true --cap-drop ALL \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --platform linux/amd64 --image-src remote --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$IMAGE"
+      - name: Verify the shipped Go binary and Vikunja readiness
+        if: matrix.name == 'vikunja'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          dir=$(mktemp -d)
+          chmod 700 "$dir"
+          cid=$(docker create "$IMAGE")
+          trap 'docker rm "$cid" >/dev/null' EXIT
+          docker cp "$cid:/app/vikunja/vikunja" "$dir/vikunja"
+          go version -m "$dir/vikunja" | tee "$dir/buildinfo"
+          grep -Eq 'go1[.]27[.]([5-9]|[1-9][0-9]+)' "$dir/buildinfo"
+          grep -Eq 'dep[[:space:]]+golang[.]org/x/net[[:space:]]+v0[.]65[.]0' "$dir/buildinfo"
+          umask 077
+          openssl rand -hex 32 > "$dir/unneeded-key"
+          grep -v '^VIKUNJA_IMAGE=' pilots/utility-stack/images.lock.env > "$dir/pilot.env"
+          printf 'VIKUNJA_IMAGE=%s\nPILOT_N8N_KEY_FILE=%s\nPILOT_VIKUNJA_JWT=%s\nCHANGEDETECTION_IMAGE=dgtlmoon/changedetection.io:0.71.4\nN8N_IMAGE=docker.n8n.io/n8nio/n8n:3.6.8\n' "$IMAGE" "$dir/unneeded-key" "$(openssl rand -hex 32)" >> "$dir/pilot.env"
+          python3 -B pilots/utility-stack/check_config.py
+          bash pilots/utility-stack/probe.sh vikunja "$dir/pilot.env"
