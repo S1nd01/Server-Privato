@@ -48,17 +48,21 @@ jobs:
           work=$(mktemp -d)
           cp "$archive" "$work/"
           cp pilots/homarr/Dockerfile.alpine-archive "$work/Dockerfile"
-          redis=redis:8.8.6-alpine3.23
-          docker pull "$redis"
-          manifest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$redis")
+          redis=redis:8.8.6-alpine3.23@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
+          alpine=alpine:3.24.4
+          docker pull "$alpine"
+          manifest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$alpine")
           digest=${manifest##*@}
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "Redis image: $redis@$digest"
-          docker buildx build --load --progress plain --build-arg "REDIS_IMAGE=$redis@$digest" --tag homarr-alpine:ci "$work"
+          echo "Redis source: $redis; Alpine base: $alpine@$digest"
+          docker buildx build --load --progress plain --target redis \
+            --build-arg "REDIS_IMAGE=$redis" --build-arg "RUNTIME_IMAGE=$alpine@$digest" \
+            --tag homarr-alpine-redis-origin:ci "$work"
+          docker buildx build --load --progress plain \
+            --build-arg "REDIS_IMAGE=$redis" --build-arg "RUNTIME_IMAGE=$alpine@$digest" \
+            --tag homarr-alpine:ci "$work"
           docker tag homarr-alpine:ci homarr-hardened:ci
-          docker pull "$redis@$digest"
-          docker tag "$redis@$digest" homarr-alpine-redis-origin:ci
-          docker image inspect homarr-alpine:ci "$redis@$digest" > homarr-alpine-image-provenance.json
+          docker image inspect homarr-alpine:ci homarr-alpine-redis-origin:ci > homarr-alpine-image-provenance.json
       - name: Test full restricted runtime and private browser UI
         shell: bash
         run: |
@@ -189,7 +193,7 @@ jobs:
           path: |
             homarr-alpine.sbom.json
             homarr-alpine-image-provenance.json
-      - name: Strict Trivy scan of separately tracked Redis origin
+      - name: Strict Trivy scan of signed-updated Redis donor
         if: always() && steps.candidate.outcome == 'success'
         uses: aquasecurity/trivy-action@0.35.0
         with:

@@ -1,9 +1,15 @@
 # Experimental wrapper for Homarr's upstream Alpine archive. Not an official OCI release.
 ARG REDIS_IMAGE
+ARG RUNTIME_IMAGE
 FROM ${REDIS_IMAGE} AS redis
-FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
+RUN apk update && apk upgrade --no-cache
+FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS node
+FROM ${RUNTIME_IMAGE} AS runtime
 ARG REDIS_IMAGE
 LABEL org.opencontainers.image.base.redis=$REDIS_IMAGE
+# Match homarr upstream production: copy Node and the runtime assets, not
+# npm/yarn or their large developer dependency trees.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 RUN apk update && apk upgrade --no-cache && \
     apk add --no-cache nginx bash openssl gettext-envsubst ca-certificates libstdc++ libgcc libatomic && \
@@ -19,6 +25,8 @@ RUN cp /app/nginx.conf /etc/nginx/templates/nginx.conf && \
     printf '%s\n' '#!/bin/sh' 'cd /app/apps/cli && exec node ./cli.cjs "$@"' > /usr/bin/homarr && \
     chmod 0755 /usr/bin/homarr && \
     redis-server --version && nginx -V && \
+    sha256sum /usr/local/bin/node /usr/local/bin/redis-server /usr/local/bin/redis-cli && \
+    ! command -v npm && ! command -v yarn && \
     node -e 'const DB=require("better-sqlite3"); const d=new DB(":memory:"); console.log(d.prepare("SELECT sqlite_version() AS version").get());'
 ENV DB_URL=/appdata/db/db.sqlite DB_DIALECT=sqlite DB_DRIVER=better-sqlite3 AUTH_PROVIDERS=credentials REDIS_IS_EXTERNAL=false NODE_ENV=production
 VOLUME /appdata
