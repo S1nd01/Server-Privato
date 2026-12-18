@@ -19,6 +19,7 @@ from release_catalog import add_catalog
 from test_embedded_controls import HOMARR, PANEL, SANDBOX, accounts, make_app
 
 
+ROLE_MISMATCH = {"pilot-homarr-admin": (True, False), "pilot-panel-admin": (False, True)}
 HOMARR_PORT = 17443
 PANEL_PORT = 17444
 HOME = f"https://{HOMARR}:{HOMARR_PORT}"
@@ -66,19 +67,30 @@ def seed_native_board(path):
         db.execute("INSERT INTO groupMember (group_id,user_id) VALUES ('pilot-group','pilot-admin')")
         db.execute("INSERT INTO boardUserPermission (board_id,user_id,permission) VALUES (?,?, 'view')",
                    (BOARDS["pilot-standard"], "pilot-standard"))
+        for username, (homarr_admin, _) in ROLE_MISMATCH.items():
+            db.execute(
+                'INSERT INTO "user" (id,name,provider,password,completed_manage_tour,completed_board_tour) '
+                "VALUES (?,?,'credentials',?,1,1)", (username, username, pw_hash)
+            )
+            db.execute("INSERT INTO boardUserPermission (board_id,user_id,permission) VALUES (?,?, 'view')",
+                       (BOARDS["pilot-standard"], username))
+            if homarr_admin:
+                db.execute("INSERT INTO groupMember (group_id,user_id) VALUES ('pilot-group',?)", (username,))
 
 
 @contextmanager
 def controls(root):
     accounts.DB = root / "accounts.sqlite3"
-    passwords = {name: secrets.token_urlsafe(24) for name in BOARDS}
+    passwords = {name: secrets.token_urlsafe(24) for name in (*BOARDS, *ROLE_MISMATCH)}
     accounts.save_user("pilot-admin", passwords["pilot-admin"], admin=True)
     accounts.save_user("pilot-standard", passwords["pilot-standard"], services=("jellyfin",))
+    for username, (_, panel_admin) in ROLE_MISMATCH.items():
+        accounts.save_user(username, passwords[username], admin=panel_admin, services=("jellyfin",))
     cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
                     "-subj", f"/CN={PANEL}", "-keyout", str(key), "-out", str(cert)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT)
+    app, events = make_app(PANEL_PORT, homarr_port=HOMARR_PORT, enable_launcher=True)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PANEL_PORT,
                                            ssl_keyfile=str(key), ssl_certfile=str(cert), log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -155,6 +167,32 @@ def homarr_login(page, username, board):
     page.wait_for_url(HOME + target, timeout=60000)
 
 
+PANEL_HOME = f"https://{PANEL}:{PANEL_PORT}"
+
+
+def launcher_denials(ctx, anon=False):
+    for path in ("/api/services?open=jellyfin", "/api/fixture-service/jellyfin"):
+        response = ctx.request.get(PANEL_HOME + path, max_redirects=0)
+        assert response.status == (401 if anon else 403), (response.status, path)
+
+
+def panel_login_api(ctx, username, password):
+    response = ctx.request.post(PANEL_HOME + "/api/session/login",
+        headers={"Origin": PANEL_HOME, "X-HomeServer-Request": "1"},
+        data={"username": username, "password": password})
+    assert response.ok
+
+
+def launch_as_browser(ctx, frame, text, expected):
+    with ctx.expect_page() as popup_info:
+        frame.get_by_role("link", name="Apri " + text, exact=True).click()
+    popup = popup_info.value
+    expect(popup.get_by_text(expected, exact=True)).to_be_visible(timeout=15000)
+    assert popup.url.startswith(PANEL_HOME + "/api/fixture-service/")
+    assert popup.reload().status == 403  # final URL is not reusable
+    popup.close()
+
+
 def browser_check(root):
     with controls(root) as (passwords, events), sync_playwright() as pw:
         hosts = "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"
@@ -165,6 +203,8 @@ def browser_check(root):
                 page = anonymous.new_page()
                 page.goto(HOME + board_route(name))
                 expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
+            assert anonymous.request.get(HOME + "/__launch/jellyfin", max_redirects=0).status == 401
+            launcher_denials(anonymous, anon=True)
             anonymous.close()
 
             admin_setup = browser.new_context(ignore_https_errors=True, service_workers="block")
@@ -216,6 +256,18 @@ def browser_check(root):
                 check("Accedi", "login:200")
                 expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
+                launcher_denials(ctx)
+                for cookie in ctx.cookies():
+                    if cookie["name"] == accounts.COOKIE:
+                        assert cookie["domain"] == PANEL and cookie["httpOnly"] and cookie["sameSite"] == "Strict"
+                    if cookie["name"] == "homarr.session-token":
+                        assert cookie["domain"] == HOMARR and cookie["httpOnly"]
+                launch_as_browser(ctx, frame, "Jellyfin", "SYNTHETIC LAUNCH: Jellyfin")
+                if admin:
+                    launch_as_browser(ctx, frame, "Vaultwarden", "SYNTHETIC LAUNCH: Vaultwarden")
+                else:
+                    expect(frame.get_by_role("link", name="Apri Vaultwarden")).to_have_count(0)
+                    assert ctx.request.get(HOME + "/__launch/vaultwarden", max_redirects=0).status == 403
                 for button, prefix, path in [("Utenti", "users", "users"),
                         ("Backup", "backup", "backup/trigger"),
                         ("Riavvia servizio", "control", "services/jellyfin/restart")]:
@@ -238,6 +290,23 @@ def browser_check(root):
                     page.goto(HOME + board_route(restricted))
                     expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
                 ctx.close()
+
+            for username in ROLE_MISMATCH:
+                ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+                homarr_login(ctx.new_page(), username, BOARDS["pilot-standard"])
+                panel_login_api(ctx, username, passwords[username])
+                # Same username with different effective roles cannot launch privileged destinations.
+                assert ctx.request.get(HOME + "/__launch/vaultwarden").status == 403
+                assert ctx.request.get(HOME + "/__launch/jellyfin").status == 200
+                ctx.close()
+
+            ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+            homarr_login(ctx.new_page(), "pilot-standard", BOARDS["pilot-standard"])
+            # Authenticated Homarr alone does not grant panel service access.
+            assert ctx.request.get(HOME + "/__launch/jellyfin").status == 401
+            panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
+            assert ctx.request.get(HOME + "/__launch/jellyfin").status == 403
+            ctx.close()
         assert events == ["synthetic backup", "synthetic restart"]
 
 

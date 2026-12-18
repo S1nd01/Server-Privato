@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
+from launcher_fixture import Launcher
 from playwright.sync_api import sync_playwright
 import uvicorn
 
@@ -33,6 +34,21 @@ async function api(path, body) {
   return await fetch("/api/" + path, options);
 }
 const statusText = document.getElementById("status");
+const links = document.getElementById("launch-links");
+const launcher = links.dataset.origin;
+function renderLaunch(ids) {
+  links.replaceChildren();
+  if (!launcher) return;
+  for (const [id, label] of [["jellyfin", "Jellyfin"], ["vaultwarden", "Vaultwarden"]]) {
+    if (!ids.includes(id) || (links.dataset.viewer === "true" && id !== "jellyfin")) continue;
+    const link = document.createElement("a");
+    link.href = launcher + "/__launch/" + id;
+    link.textContent = "Apri " + label;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    links.append(link, document.createTextNode(" "));
+  }
+}
 document.getElementById("login").onsubmit = async (e) => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
@@ -48,8 +64,10 @@ for (const [id, route, post] of [
   if (!button) continue;
   button.onclick = async () => {
     const result = await api(route, post ? {} : undefined);
+    const ids = id === "services" && result.ok ? await result.json() : [];
     statusText.textContent = id + ":" + result.status +
-      (id === "services" && result.ok ? ":" + (await result.json()).join(",") : "");
+      (id === "services" && result.ok ? ":" + ids.join(",") : "");
+    if (id === "services" || id === "logout") renderLaunch(ids);
   };
 }
 """
@@ -57,19 +75,21 @@ FRAME = """<!doctype html><meta charset="utf-8"><h1>Controlli</h1>
 <form id="login"><label>Utente<input name="username"></label>
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
 <button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output><script src="/widget.js"></script>"""
+<button id="logout">Esci</button><output id="status"></output><div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div><script src="/widget.js"></script>"""
 
-def make_app(port, homarr_port=None):
+def make_app(port, homarr_port=None, enable_launcher=False):
     app = FastAPI()
     events = []
     trusted_origin = f"https://{HOMARR}:{homarr_port or port}"
     panel_origin = f"https://{PANEL}:{port}"
+    launch = Launcher(f"{HOMARR}:{homarr_port}", panel_origin, accounts) if enable_launcher else None
 
     @app.middleware("http")
     async def route_policy(request, call_next):
         host = request.url.hostname
         path = request.url.path
-        if host not in {HOMARR, PANEL, UNTRUSTED} or (host != PANEL and path != "/"):
+        if host not in {HOMARR, PANEL, UNTRUSTED} or (host != PANEL and path != "/"
+                and not (launch and host == HOMARR and path.startswith("/__launch/"))):
             return Response(status_code=404)
         if path.startswith("/api/") and request.method not in {"GET", "HEAD"}:
             if request.headers.get("origin") != panel_origin:
@@ -89,7 +109,9 @@ def make_app(port, homarr_port=None):
     def widget(request: Request):
         admin_controls = ('<button id="users">Utenti</button><button id="backup">Backup</button>'
                           '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
-        return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls), headers={"Content-Security-Policy":
+        return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls)
+                            .replace("__LAUNCH_ORIGIN__", trusted_origin if launch else "")
+                            .replace("__VIEWER__", "true" if request.url.path.endswith("/viewer") else "false"), headers={"Content-Security-Policy":
             "default-src 'none'; script-src 'self'; connect-src 'self'; "
             f"form-action 'self'; base-uri 'none'; frame-ancestors {trusted_origin}"})
 
@@ -107,8 +129,12 @@ def make_app(port, homarr_port=None):
         return {"role": user["role"]}
 
     @app.get("/api/services", dependencies=[Depends(auth.require_access)])
-    def services(req: Request):
+    def services(req: Request, open: str | None = None, ticket: str | None = None):
         user = req.state.user
+        if open is not None:
+            if not launch:
+                raise HTTPException(404)
+            return launch.complete(req, user, open, ticket)
         return sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
 
     @app.get("/api/users", dependencies=[Depends(auth.require_access)])
@@ -130,6 +156,17 @@ def make_app(port, homarr_port=None):
         accounts.logout(req.cookies.get(accounts.COOKIE))
         response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
         return {}
+
+    if launch:
+        @app.get("/__launch/{sid}")
+        def authorize_launch(req: Request, sid: str):
+            if req.url.hostname != HOMARR:
+                raise HTTPException(404)
+            return launch.start(req, sid)
+
+        @app.get("/api/fixture-service/{sid}")
+        def launch_destination(req: Request, sid: str, ticket: str | None = None):
+            return launch.arrival(req, sid, ticket)
 
     return app, events
 
