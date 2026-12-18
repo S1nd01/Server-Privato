@@ -43,3 +43,28 @@ Il gate Trivy grezzo della stessa immagine resta rosso: **50 HIGH, zero CRITICAL
 - [Pilota combinato](https://github.com/S1nd01/Server-Privato/tree/406386866e9d096d0b35e0520177f9f0d80c0d60), [CI verde](https://github.com/S1nd01/Server-Privato/actions/runs/50390426558/job/155466639798): browser reale Homarr 2.16.0, due sessioni sintetiche, operazioni riservate (grafici, utenti, backup, riavvio) negate in entrambe le direzioni di divergenza dei ruoli; lista servizi filtrata, prova monouso vincolata all'operazione e negazione del replay. Azioni e destinazioni sono fixture, non servizi o dati reali.
 
 Questi piloti funzionali restano separati dal candidato consolidato e non superano né modificano il gate Trivy. Per la produzione servono identità immutabili provisionate (oppure un IdP comune), registrazione non aperta, revoca verificata (le prove già emesse scadono ma non vengono oggi revocate istantaneamente), protezione effettiva di ogni ingresso, TLS/CORS verificato, assenza di accessi diretti non autorizzati, prova su workflow reali e rollback. Il collaudo di un campione di ripristino non equivale a un backup pre-migrazione aggiornato né al ripristino completo delle applicazioni. Non pubblicare dati o credenziali reali nei test.
+
+## Specifica GUI: una sola homepage (desktop e mobile)
+
+Layout obiettivo: stile scuro e denso, tessere compatte, colonne mobili dedicate, nessun link `Apri il Pannello`, nessun secondo frontend. L'utente deve poter aprire il servizio direttamente dall'area autorizzata. Se la visualizzazione desktop mette più widget in parallelo, su telefono usare colonne ridotte e navigazione senza scorrimento orizzontale.
+
+1. Testata: stato generale, risorse CPU/RAM/disco/temperatura e uptime. Widget storici Beszel con credenziali strettamente limitate; status page Uptime Kuma curata per ruolo. Niente nuova scansione Docker periodica dal backend.
+2. Aree Streaming, Foto, Downloader, Utility, Sicurezza e Altro. Sicurezza: Vaultwarden prima di Pi-hole. RomM esclusa dalle tessere, conservare i dati. Collegamenti solo da catalogo autorizzato per utente, non registro App globale con URL amministrativi.
+3. Dove supportato nell'esatta versione: widget nativi Jellyfin (stream/media), Immich (statistiche), downloader, servizi *arr, DNS Hole. Non mostrare dati di streaming, foto, DNS o avanzamento download a utenti senza autorizzazione. Integrare solo con credenziali minimizzate.
+
+### Matrice di parità con il frontend precedente
+
+| Area da preservare | Equivalente nella GUI Homarr | API esistente / collaudo |
+| --- | --- | --- |
+| Home e servizi assegnati | Tessere dirette, stato, categorie, lista filtrata | GET /api/services, ruolo standard, negare deep link e accesso ad altri servizi |
+| Servizi e dettagli | Stato, dettagli, risorse e container associati; avvio/stop/restart con conferme | GET /api/services/{sid}, POST /api/services/{sid}/{start,stop,restart}, azione container allowlisted |
+| Risparmio / Normale | Selettore amministrativo con conferma e stato | GET /api/modes, POST /api/modes/{mid}/apply |
+| Controlli | Comandi avvia/ferma/riavvia/log per nomi consentiti; filtri log tutti/errori/avvisi, output ultime 200 righe | Azioni per servizio/container e GET /api/services/{sid}/containers/{name}/logs; niente shell arbitraria |
+| Riavvio host | Conferma esplicita e password admin come nel pannello | GET/POST /api/host/reboot; solo prova sintetica finché non autorizzato un riavvio reale |
+| Backup | Stato, snapshot, log job, avvio backup/check/init quando appropriato. Conservazione esplicita copie precedenti | GET /api/backup/status, /snapshots, /jobs/current/logs; POST /api/backup/jobs; verificare flag preserve_existing, nessun pruning automatico inatteso |
+| Utenti | Creazione utente standard, assegnazione servizi, rimozione/revoca e lista | GET/POST /api/users, DELETE /api/users/{username}; autorizzazione amministratore, conferma distruttiva |
+| Rete | Stato Tailscale, dispositivi, sessione/installazione mobile | GET /api/tailscale/status, /api/session e logout; test PWA/HTTPS, vista privata |
+| Accessi | Istruzioni di accesso/recupero senza mostrare password; comandi da copiare | GET /api/access; risposte private solo admin |
+| Admin | Risorse host e consumi per servizio, ultimi sette giorni accessi | GET /api/stats (manuale/cached), /api/session/history, integrazione read-only Beszel; nessuna divulgazione a standard |
+
+Le prove sintetiche precedenti coprono solo una parte delle operazioni: nessuna parità completa è dichiarata fino a test di tutti i casi, compresi errori e conferme. Homarr deve essere solo il frontend, con backend FastAPI e docker-gate invariati come perimetro di sicurezza; widget personalizzati o microviste integrate devono essere componenti funzionali della board, non embedding dell'intero pannello precedente. Prima sostituire la homepage, verificare reale identità, autorizzazioni al servizio, ingresso diretto negato, accesso admin, standard e anonimo, footer/scroll/layout su telefono, rollback e gate di scansione. Mantenere vecchio frontend disponibile soltanto per rollback offline finché il collaudo di produzione non è concluso.
