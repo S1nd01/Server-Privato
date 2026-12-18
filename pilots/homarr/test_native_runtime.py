@@ -1,6 +1,7 @@
 """Browser test against real pinned Homarr and a separate, synthetic FastAPI fixture."""
 from contextlib import contextmanager
 import json
+import os
 import re
 from pathlib import Path
 import secrets
@@ -210,6 +211,20 @@ def navigate_launch(ctx, sid, expected):
     page.close()
 
 
+def capture(layout_page, widget, label):
+    for text in ("Streaming", "Foto", "Downloader", "Utility", "Sicurezza", "Altro"):
+        expect(layout_page.get_by_text(text, exact=True)).to_be_visible(timeout=30000)
+    assert layout_page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert widget.locator("body").evaluate(
+        "el => el.scrollWidth <= el.ownerDocument.documentElement.clientWidth + 1"
+    )
+    screenshots = os.environ.get("HOMARR_VISUAL_ARTIFACTS")
+    if screenshots:
+        target = Path(screenshots)
+        target.mkdir(parents=True, exist_ok=True)
+        layout_page.screenshot(path=str(target / (label + ".png")), full_page=True)
+
+
 def browser_check(root):
     with controls(root) as (passwords, events), sync_playwright() as pw:
         hosts = "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"
@@ -237,7 +252,8 @@ def browser_check(root):
 
             for username, board in BOARDS.items():
                 admin = username == "pilot-admin"
-                ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
+                ctx = browser.new_context(ignore_https_errors=True, service_workers="block",
+                                          color_scheme="dark", viewport={"width": 1440, "height": 1000})
                 page = ctx.new_page()
                 homarr_login(page, username, board)
                 if not admin:
@@ -245,7 +261,7 @@ def browser_check(root):
                 if admin:
                     expect(page.get_by_text("Vaultwarden", exact=True)).to_be_visible(timeout=30000)
                     expect(page.get_by_text("Pi-hole", exact=True)).to_be_visible()
-                    expect(page.get_by_text("Security", exact=True)).to_be_visible()
+                    expect(page.get_by_text("Sicurezza", exact=True)).to_be_visible()
                     expect(page.get_by_text("RomM (ROM)", exact=True)).to_have_count(0)
                 else:
                     # An ordinary authenticated user can query all global App records
@@ -326,6 +342,8 @@ def browser_check(root):
                               headers: {"X-HomeServer-Request": "1"}})).status""", path
                         )
                         assert direct == 403
+                if admin:
+                    capture(layout_page=page, widget=frame, label="desktop")
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
                 check("Servizi", "services:401")
@@ -335,6 +353,21 @@ def browser_check(root):
                     page.goto(HOME + board_route(restricted))
                     expect(page.locator(f'iframe[src^="{WIDGET}"]')).to_have_count(0)
                 ctx.close()
+
+            mobile = browser.new_context(ignore_https_errors=True, service_workers="block", color_scheme="dark",
+                                         viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            page = mobile.new_page()
+            homarr_login(page, "pilot-admin", BOARDS["pilot-admin"])
+            frame = page.locator(f'iframe[src^="{WIDGET}"]').content_frame
+            frame.get_by_label("Utente").fill("pilot-admin")
+            frame.get_by_label("Password").fill(passwords["pilot-admin"])
+            frame.get_by_role("button", name="Accedi", exact=True).click()
+            expect(frame.locator("#status")).to_have_text("login:200")
+            frame.get_by_role("button", name="Aggiorna monitoraggio").click()
+            expect(frame.locator("#value-cpu")).to_have_text("31.5%")
+            expect(frame.locator("#value-ram")).to_have_text("25.0%")
+            capture(layout_page=page, widget=frame, label="mobile")
+            mobile.close()
 
             for username in ROLE_MISMATCH:
                 ctx = browser.new_context(ignore_https_errors=True, service_workers="block")
