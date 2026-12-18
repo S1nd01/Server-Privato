@@ -38,3 +38,21 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: false
           exit-code: '1'
+  source-rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash pilots/homarr/rebuild-upstream.sh "$RUNNER_TEMP/homarr-src"
+      - name: Scan source-rebuilt image without exceptions
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: homarr-source-remediation:ci
+          format: table
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '1'
