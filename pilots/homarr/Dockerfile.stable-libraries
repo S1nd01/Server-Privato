@@ -1,0 +1,6 @@
+# Isolated remediation experiment; retain full Debian package metadata.
+FROM homarr-hardened:ci
+USER 0:0
+COPY stable-libraries.sh /usr/local/bin/pilot-stable-libraries
+RUN bash /usr/local/bin/pilot-stable-libraries && rm /usr/local/bin/pilot-stable-libraries
+USER 10001:10001
