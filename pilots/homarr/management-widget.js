@@ -158,7 +158,118 @@ if (adminArea) {
     }
     view.append(out);
   }
-  for (const [id, label, fn] of [["services", "Gestione servizi", services], ["modes", "Modalità", modes], ["backup", "Backup e snapshot", backup]]) {
+  async function users(current) {
+    const data = await request("users", "/api/users"); if (current !== version) return;
+    view.append(component("h3","Utenti e permessi"));
+    for (const row of data.users || []) {
+      if (!safe.test(row.username)) continue;
+      const section = component("section","");
+      section.append(component("p",row.username + " · " + (row.services?.join(", ") || "Nessun servizio")));
+      confirm(section,"Revoca " + row.username, "Rimuovere l’account standard e revocarne le sessioni?", async v => {
+        await request("users", "/api/users/" + encodeURIComponent(row.username), "DELETE");
+        if (v === version) { notice.textContent = "Account revocato."; view.replaceChildren(); await users(v); }
+      });
+      view.append(section);
+    }
+    const form = component("form",""); form.autocomplete = "off";
+    const username = field(form,"Nome utente","text"); username.autocomplete = "off"; username.maxLength = 32;
+    const password = field(form,"Password nuova","password"); password.autocomplete = "new-password"; password.minLength = 15; password.maxLength = 128;
+    const grants = component("fieldset",""); grants.append(component("legend","Servizi assegnati")); form.append(grants);
+    const allowed = new Map();
+    for (const app of data.services || []) if (safe.test(app.id)) {
+      const label = component("label",app.name);
+      const checkbox = component("input",""); checkbox.type = "checkbox"; label.prepend(checkbox); grants.append(label);
+      allowed.set(app.id, checkbox);
+    }
+    const submit = component("button","Crea utente standard"); submit.type = "submit"; form.append(submit); view.append(form);
+    form.addEventListener("submit", async e => {
+      e.preventDefault(); if (submit.disabled || !form.reportValidity()) return;
+      submit.disabled = true;
+      const selected = [...allowed].filter(([, input]) => input.checked).map(([sid]) => sid);
+      const body = {username:username.value,password:password.value,services:selected};
+      password.value = "";
+      try {
+        await request("users", "/api/users", "POST", body);
+        if (current === version) { notice.textContent = "Utente creato."; view.replaceChildren(); await users(current); }
+      } catch (err) { if (current === version) notice.textContent = err.message; }
+      finally { submit.disabled = false; body.password = ""; }
+    });
+  }
+  function field(parent, caption, type) {
+    const label = component("label",""); label.append(component("span",caption));
+    const input = component("input",""); input.type = type; input.required = true; label.append(input); parent.append(label); return input;
+  }
+  async function network(current) {
+    const [data, session] = await Promise.all([request("control","/api/tailscale/status"),request("control","/api/session")]);
+    if (current !== version) return;
+    view.append(component("h3","Rete e sessione"),
+      component("p", "Tailscale: " + (data.state || "non disponibile")),
+      component("p", "Sessione: " + session.username + " · " + session.role),
+      component("p", "HTTPS Tailscale: " + (data.self?.https_enabled ? "attivo" : "non disponibile")));
+    for (const peer of data.peers || []) view.append(component("p", peer.name + " · " + (peer.online ? "Online" : "Offline")));
+    view.append(component("p","Per l’uso mobile apri questa dashboard HTTPS dal browser e usa il menu per aggiungerla alla schermata Home, se disponibile."));
+  }
+  async function access(current) {
+    const data = await request("control","/api/access"); if (current !== version) return;
+    view.append(component("h3","Istruzioni di accesso"));
+    for (const row of data.items || []) {
+      const details = component("details","");
+      details.append(component("summary", row.name), component("p",row.where),component("p",row.note));
+      if (row.command) {
+        const command = component("pre",row.command); details.append(command);
+        button(details,"Copia comando", async v => {
+          try { await navigator.clipboard.writeText(row.command); if (version === v) notice.textContent = "Comando copiato."; }
+          catch {
+            const selection = window.getSelection(), range = document.createRange();
+            range.selectNodeContents(command); selection.removeAllRanges(); selection.addRange(range);
+            if (version === v) notice.textContent = "Comando selezionato. Copialo con il menu del browser.";
+          }
+        });
+      }
+      view.append(details);
+    }
+  }
+  async function admin(current) {
+    const [stats, visits, reboot] = await Promise.all([
+      request("stats","/api/stats"),request("control","/api/session/history"),request("control","/api/host/reboot")]);
+    if (current !== version) return;
+    const host = stats.host || {};
+    const value = (number, unit) => Number.isFinite(number) ? number + unit : "non disponibile";
+    const mib = n => Number.isFinite(n) ? Math.round(n / 1048576) : null;
+    view.append(component("h3","Amministrazione"),
+      component("p","CPU host: " + value(host.cpu_percent,"%") + " · RAM: " + value(mib(host.mem_used)," MiB") +
+        " · Temperatura: " + value(host.temp_c," °C") + " · Uptime: " + value(Number.isFinite(host.uptime_s) ? Math.floor(host.uptime_s/60) : null," min")));
+    for (const disk of host.disks || []) view.append(component("p", disk.label + ": " + value(mib(disk.used)," MiB") + " usati"));
+    const services = component("details",""); services.append(component("summary","Risorse per servizio"));
+    for (const [sid, stats] of Object.entries(stats.services || {}))
+      services.append(component("p",sid + " · CPU " + value(stats.cpu_percent,"%") + " · RAM " + value(mib(stats.mem_bytes)," MiB")));
+    view.append(services,component("h4","Accessi degli ultimi sette giorni"));
+    for (const day of visits || []) view.append(component("p", day.day + ": " + day.count));
+    if (!reboot.enabled) { view.append(component("p","Riavvio host disabilitato.")); return; }
+    button(view,"Riavvia host", () => {
+      if (view.querySelector("#confirm-reboot")) return;
+      const form = component("form",""); form.id = "confirm-reboot"; form.autocomplete = "off";
+      form.append(component("p","Il server sarà temporaneamente irraggiungibile."));
+      const input = field(form,"Password amministratore","password");
+      input.autocomplete = "current-password"; input.maxLength = 128;
+      button(form,"Annulla",() => form.remove());
+      const submit = component("button","Conferma riavvio host"); submit.type = "submit"; form.append(submit);
+      form.addEventListener("submit", async e => {
+        e.preventDefault(); if (submit.disabled || !form.reportValidity()) return;
+        submit.disabled = true;
+        const password = input.value; input.value = "";
+        try {
+          await request("control","/api/host/reboot","POST",{password});
+          if (current === version) { notice.textContent = "Richiesta di riavvio accettata."; form.remove(); }
+        } catch (err) { if (current === version) notice.textContent = err.message; }
+        finally { submit.disabled = false; }
+      });
+      view.append(form); input.focus();
+    });
+  }
+  for (const [id, label, fn] of [
+    ["services", "Gestione servizi", services], ["modes", "Modalità", modes], ["backup", "Backup e snapshot", backup],
+    ["users","Utenti e permessi",users],["network","Rete e sessione",network],["access","Accessi",access],["admin","Amministrazione",admin]]) {
     const control = button(document.querySelector("#management-nav"), label, async () => {
       const current = ++version; view.replaceChildren(); notice.textContent = "";
       try { await fn(current); } catch (err) { if (current === version) notice.textContent = err.message; }

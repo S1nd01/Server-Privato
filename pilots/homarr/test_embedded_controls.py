@@ -177,7 +177,7 @@ def make_app(port, homarr_port=None, enable_launcher=False):
     @app.get("/widget/viewer")
     def widget(request: Request):
         admin_controls = ('<button id="users">Utenti</button><button id="backup">Backup</button>'
-                          '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
+                          '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" and not launch else ""
         return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls)
                             .replace("__MANAGEMENT__", MANAGEMENT if launch and request.url.path == "/widget" else "")
                             .replace("__LAUNCH_ORIGIN__", trusted_origin if launch else "")
@@ -221,6 +221,8 @@ def make_app(port, homarr_port=None, enable_launcher=False):
           #management { padding:6px 0; border-top:1px solid #394355; margin-top:6px; }
           #management-nav { display:flex; flex-wrap:wrap; }
           #management-view { overflow-wrap:anywhere; }
+          #management-view label { display:flex; align-items:center; flex-wrap:wrap; gap:3px; }
+          #management-view fieldset { min-width:0; }
           #management-view pre { max-height:12rem; overflow:auto; white-space:pre-wrap; }
           #management-view details, #management-view [data-confirm] { padding:6px; margin:4px 0; border:1px solid #394355; border-radius:6px; }
           form { display:flex; flex-wrap:wrap; gap:8px; }
@@ -256,7 +258,9 @@ def make_app(port, homarr_port=None, enable_launcher=False):
     def stats_fixture(req: Request):
         if launch:
             launch.require_admin_operation(req, req.state.user, "stats")
-        return {"host": {"cpu_percent": 31.5, "mem_total": 8192, "mem_used": 2048}}
+        return {"host": {"cpu_percent": 31.5, "mem_total": 8589934592, "mem_used": 2147483648,
+                         "temp_c": 50, "uptime_s": 1800, "disks": [{"label": "Fixture", "used": 1048576}]},
+                "services": {"jellyfin": {"cpu_percent": 10.2, "mem_bytes": 2097152}}}
 
     @app.get("/api/services", dependencies=[Depends(auth.require_access)])
     def services(req: Request, open: str | None = None):
@@ -281,6 +285,9 @@ def make_app(port, homarr_port=None, enable_launcher=False):
     def users(req: Request):
         if launch:
             launch.require_admin_operation(req, req.state.user, "users")
+        if launch:
+            return {"users": accounts.list_standard(),
+                    "services": [{"id": sid, "name": SERVICES[sid]} for sid in SERVICES if sid in accounts.ASSIGNABLE]}
         return accounts.list_standard()
 
     @app.post("/api/backup/trigger", dependencies=[Depends(auth.require_access)])
@@ -291,7 +298,7 @@ def make_app(port, homarr_port=None, enable_launcher=False):
         return {}
 
     if launch:
-        mount_management(app, launch, auth.require_access, events)
+        mount_management(app, launch, auth.require_access, events, accounts)
 
     @app.post("/api/services/jellyfin/restart", dependencies=[Depends(auth.require_access)])
     def control(req: Request):

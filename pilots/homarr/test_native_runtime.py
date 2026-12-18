@@ -236,7 +236,7 @@ def capture(layout_page, widget, label):
         layout_page.screenshot(path=str(target / (label + ".png")), full_page=True)
 
 
-def assert_management(frame):
+def assert_management(frame, admin_password):
     def click(label):
         frame.get_by_role("button", name=label, exact=True).click()
 
@@ -283,6 +283,32 @@ def assert_management(frame):
     click("Leggi snapshot")
     expect(frame.get_by_text("11111111", exact=False)).to_be_visible()
     expect(frame.get_by_text("22222222", exact=False)).to_be_visible()
+    click("Utenti e permessi")
+    frame.get_by_label("Nome utente", exact=True).fill("temporary-fixture")
+    frame.get_by_label("Password nuova", exact=True).fill("Azure-Line+Test-525!")
+    frame.get_by_label("Jellyfin", exact=True).check()
+    click("Crea utente standard")
+    expect(frame.get_by_text("temporary-fixture · jellyfin", exact=True)).to_be_visible()
+    change("Revoca temporary-fixture")
+    expect(frame.get_by_text("temporary-fixture · jellyfin", exact=True)).to_have_count(0)
+    expect(frame.locator("#management-notice")).to_have_text("Account revocato.")
+    click("Rete e sessione")
+    expect(frame.get_by_text("fixture-device · Offline", exact=True)).to_be_visible()
+    expect(frame.get_by_text("Sessione: pilot-admin · admin", exact=True)).to_be_visible()
+    click("Accessi")
+    frame.get_by_text("Servizio sintetico", exact=True).click()
+    expect(frame.locator("#management-view pre")).to_have_text("echo synthetic")
+    click("Amministrazione")
+    expect(frame.get_by_text("Accessi degli ultimi sette giorni")).to_be_visible()
+    expect(frame.get_by_text("Fixture: 1 MiB usati", exact=True)).to_be_visible()
+    click("Riavvia host")
+    frame.get_by_label("Password amministratore", exact=True).fill("wrong-synthetic")
+    click("Conferma riavvio host")
+    expect(frame.locator("#management-notice")).to_contain_text("(403)")
+    expect(frame.get_by_label("Password amministratore", exact=True)).to_have_value("")
+    frame.get_by_label("Password amministratore", exact=True).fill(admin_password)
+    click("Conferma riavvio host")
+    expect(frame.locator("#management-notice")).to_have_text("Richiesta di riavvio accettata.")
 
 
 def browser_check(root):
@@ -340,8 +366,6 @@ def browser_check(root):
                 refresh = frame.get_by_role("button", name="Aggiorna monitoraggio")
                 refresh.click()
                 expect(frame.locator("#monitor-message")).to_contain_text("Dati non disponibili")
-                if admin:
-                    check("Backup", "backup:401")
                 frame.get_by_label("Utente").fill(username)
                 frame.get_by_label("Password").fill(passwords[username])
                 check("Accedi", "login:200")
@@ -386,21 +410,8 @@ def browser_check(root):
                 else:
                     expect(frame.get_by_role("link", name="Apri Vaultwarden")).to_have_count(0)
                     assert ctx.request.get(HOME + "/__launch/vaultwarden", max_redirects=0).status == 403
-                for button, prefix, path in [("Utenti", "users", "users"),
-                        ("Backup", "backup", "backup/trigger"),
-                        ("Riavvia servizio", "control", "services/jellyfin/restart")]:
-                    if admin:
-                        check(button, prefix + ":200")
-                    else:
-                        expect(frame.get_by_role("button", name=button, exact=True)).to_have_count(0)
-                        direct = frame.locator("body").evaluate(
-                            """async (_, path) => (await fetch("/api/" + path,
-                              path === "users" ? {} : {method: "POST",
-                              headers: {"X-HomeServer-Request": "1"}})).status""", path
-                        )
-                        assert direct == 403
                 if admin:
-                    assert_management(frame)
+                    assert_management(frame, passwords[username])
                     frame.get_by_role("button", name="Backup e snapshot", exact=True).click()
                     expect(frame.get_by_role("heading", name="Backup e ripristino")).to_be_visible()
                     frame.locator("#admin-tools summary").click()
@@ -408,7 +419,8 @@ def browser_check(root):
                     frame.locator("#admin-tools summary").click()
                 else:
                     expect(frame.locator("#management")).to_have_count(0)
-                    for route in ("/api/services/jellyfin", "/api/modes", "/api/backup/status"):
+                    for route in ("/api/services/jellyfin", "/api/modes", "/api/backup/status",
+                                  "/api/tailscale/status", "/api/access", "/api/session/history", "/api/host/reboot", "/api/users"):
                         assert frame.locator("body").evaluate("async (_, url) => (await fetch(url)).status", route) == 403
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
@@ -469,10 +481,10 @@ def browser_check(root):
             panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
             navigate_launch(ctx, "jellyfin", 403)
             ctx.close()
-        assert events == ["synthetic backup", ("service", "jellyfin", None, "restart"),
-                          ("service", "jellyfin", None, "stop"), ("service", "jellyfin", None, "start"),
+        assert events == [("service", "jellyfin", None, "stop"), ("service", "jellyfin", None, "start"),
                           ("service", "jellyfin", "jellyfin-fixture", "restart"),
-                          ("mode", "risparmio"), ("backup", "check", False), ("backup", "backup", True)], events
+                          ("mode", "risparmio"), ("backup", "check", False), ("backup", "backup", True),
+                          ("host", "reboot-ack-only")], events
 
 
 if __name__ == "__main__":
