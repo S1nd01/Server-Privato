@@ -1,5 +1,6 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, suppress
 
 import logging
 import os
@@ -29,10 +30,15 @@ async def lifespan(_app: FastAPI):
     # (dockerutil.py): piu' thread di cosi' resterebbero solo in coda sulla stessa connessione.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 16
     retention_stop = backup.start_retention_worker()
+    reaper = asyncio.create_task(homarr_bridge.reap_expired_proofs()) if homarr_bridge.enabled() else None
     try:
         yield
     finally:
         retention_stop.set()
+        if reaper is not None:
+            reaper.cancel()
+            with suppress(asyncio.CancelledError):
+                await reaper
 
 
 app = FastAPI(
