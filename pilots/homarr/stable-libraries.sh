@@ -47,7 +47,13 @@ fi
 echo '=== After package inventory ==='
 dpkg-query -W -f='${Package}\t${Version}\t${Essential}\t${Priority}\n' "${victims[@]}"
 echo '=== Direct shared-object linkage ==='
-native=$(find /app -name better_sqlite3.node -type f -print -quit)
+native=$(node -e '
+  const DB=require("better-sqlite3"); const db=new DB(":memory:");
+  console.error("Native runtime SQLite:",db.prepare("SELECT sqlite_version() AS version").get().version);
+  const loaded=process.report.getReport().sharedObjects.find(p=>p.endsWith(".node")&&/better.*sqlite/i.test(p));
+  if(!loaded)throw Error("SQLite native addon path unavailable");
+  console.log(loaded);
+')
 test -n "$native"
 ldd /usr/local/bin/node /usr/local/bin/redis-server /usr/sbin/nginx "$native" | tee /tmp/pilot-ldd
 ! grep -q 'not found' /tmp/pilot-ldd

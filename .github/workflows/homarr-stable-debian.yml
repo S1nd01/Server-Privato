@@ -21,6 +21,7 @@ jobs:
       - name: Build digest-pinned source without wget
         run: bash pilots/homarr/rebuild-hardened.sh "$RUNNER_TEMP/homarr-hardened-src"
       - name: Audit and apply only signed Debian stable or backports updates
+        id: candidate
         run: |
           docker build --progress plain --file pilots/homarr/Dockerfile.stable-libraries --tag homarr-stable-debian:ci pilots/homarr
           docker tag homarr-stable-debian:ci homarr-hardened:ci
@@ -139,10 +140,10 @@ jobs:
           wait_for_homarr
           python pilots/homarr/verify-hardened.py --persisted
       - name: Strict Trivy scan of the exact exercised image
-        if: always()
+        if: always() && steps.candidate.outcome == 'success'
         uses: aquasecurity/trivy-action@0.35.0
         with:
-          image-ref: homarr-hardened:ci
+          image-ref: homarr-stable-debian:ci
           format: table
           scan-type: image
           scanners: vuln
