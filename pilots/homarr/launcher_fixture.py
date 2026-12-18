@@ -92,12 +92,12 @@ class Launcher:
         self.admin_ops = Tickets()
 
     def issue_admin_proof(self, req, op):
-        if op not in ADMIN_OPS or req.headers.get("origin") != self.panel_origin:
+        if op not in ADMIN_OPS | {"list"} or req.headers.get("origin") != self.panel_origin:
             raise HTTPException(403)
         username, admin = session_identity(req, self.trusted_host)
-        if not admin:
+        if not admin and op != "list":
             raise HTTPException(403)
-        return JSONResponse({"proof": self.admin_ops.issue((username, op))}, headers={
+        return JSONResponse({"proof": self.admin_ops.issue((username, admin, op))}, headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "Access-Control-Allow-Origin": self.panel_origin, "Access-Control-Allow-Credentials": "true",
             "Vary": "Origin",
@@ -106,9 +106,16 @@ class Launcher:
     def require_admin_operation(self, req, user, op):
         if not user or user["id"] is None or user["role"] != "admin":
             raise HTTPException(403)
-        principal, intended_operation = self.admin_ops.take(req.headers.get("x-pilot-admin-proof"))
+        if not self.consume_operation(req, user, op):
+            raise HTTPException(403)
+
+    def consume_operation(self, req, user, op):
+        if not user or user["id"] is None:
+            raise HTTPException(401)
+        principal, homarr_admin, intended_operation = self.admin_ops.take(req.headers.get("x-pilot-admin-proof"))
         if principal != user["username"] or op != intended_operation:
             raise HTTPException(403)
+        return homarr_admin
 
     def start(self, req, sid):
         if sid not in SERVICES:

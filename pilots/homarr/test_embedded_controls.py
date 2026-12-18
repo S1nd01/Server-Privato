@@ -43,7 +43,7 @@ async function api(path, body) {
     headers: {"Content-Type": "application/json", "X-HomeServer-Request": "1"},
     body: JSON.stringify(body),
   };
-  const lookup = {"users": "users", "backup/trigger": "backup", "services/jellyfin/restart": "control"};
+  const lookup = {"services": "list", "users": "users", "backup/trigger": "backup", "services/jellyfin/restart": "control"};
   if (lookup[path]) {
     const proof = await pilotAdminProof(lookup[path]);
     if (proof) options.headers = {...options.headers, "X-Pilot-Admin-Proof": proof};
@@ -185,6 +185,10 @@ def make_app(port, homarr_port=None, enable_launcher=False):
                 raise HTTPException(404)
             raise HTTPException(403)
         allowed = sorted(accounts.ASSIGNABLE if user["role"] == "admin" else accounts.grants(user["id"]))
+        if launch:
+            native_admin = launch.consume_operation(req, user, "list")
+            if not native_admin or user["role"] != "admin":
+                allowed = [name for name in allowed if name == "jellyfin"]
         return [{"id": name, "name": name.title(),
                  "status": "running" if name == "jellyfin" else "stopped"} for name in allowed]
 

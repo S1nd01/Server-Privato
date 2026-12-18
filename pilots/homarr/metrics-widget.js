@@ -38,8 +38,8 @@ function draw(key, value) {
 }
 async function read(path) {
   const headers = {};
-  if (path === "/api/stats") {
-    const proof = await pilotAdminProof("stats");
+  if (path === "/api/stats" || path === "/api/services") {
+    const proof = await pilotAdminProof(path === "/api/stats" ? "stats" : "list");
     if (proof) headers["X-Pilot-Admin-Proof"] = proof;
   }
   const result = await fetch(path, {cache: "no-store", credentials: "same-origin", redirect: "error", headers});

@@ -343,6 +343,11 @@ def browser_check(root):
                 # Same username with different effective roles cannot launch privileged destinations.
                 navigate_launch(ctx, "vaultwarden", 403)
                 navigate_launch(ctx, "jellyfin", 200)
+                list_proof = ctx.request.get(HOME + "/__launch/proof/list", headers={"Origin": PANEL_HOME})
+                assert list_proof.ok
+                enumerated = ctx.request.get(PANEL_HOME + "/api/services",
+                    headers={"X-Pilot-Admin-Proof": list_proof.json()["proof"]})
+                assert enumerated.ok and [entry["id"] for entry in enumerated.json()] == ["jellyfin"]
                 for op, path in (("stats", "/api/stats"), ("users", "/api/users"),
                                  ("backup", "/api/backup/trigger"),
                                  ("control", "/api/services/jellyfin/restart")):
