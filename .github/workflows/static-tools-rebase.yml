@@ -69,3 +69,32 @@ jobs:
         run: |
           docker save "$NAME:pilot" -o "$RUNNER_TEMP/candidate.tar"
           docker run --rm -v "$RUNNER_TEMP/candidate.tar:/scan/candidate.tar:ro" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /scan/candidate.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Record scanned image and its SHA256
+        env:
+          NAME: ${{ matrix.name }}
+          UPSTREAM: ${{ matrix.upstream }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/verified-image"
+          mkdir "$out"
+          # This is the exact tar already passed to Trivy, not a second image save.
+          mv "$RUNNER_TEMP/candidate.tar" "$out/$NAME-amd64.tar"
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "asset_source=$UPSTREAM"
+            echo "runtime=nginx@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682"
+            echo "trivy=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+            echo 'gate=HIGH,CRITICAL; exit-code=1; no exclusions'
+            docker image inspect "$NAME:pilot" --format 'image_id={{.Id}} platform={{.Os}}/{{.Architecture}} image_tag={{index .RepoTags 0}}'
+            docker run --rm --network none --entrypoint apk "$NAME:pilot" info -v busybox busybox-binsh ssl_client
+          } > "$out/BUILD-INFO.txt"
+          cd "$out"
+          sha256sum -- "$NAME-amd64.tar" BUILD-INFO.txt > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload scanned deployment candidate to Actions
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.name }}-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-image/
+          if-no-files-found: error
+          retention-days: 14
