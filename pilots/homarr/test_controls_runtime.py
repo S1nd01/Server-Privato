@@ -34,8 +34,9 @@ class ProofRequest(BaseModel):
 def server(root):
     accounts.DB = root / "ephemeral.db"
     passwords = {name: secrets.token_urlsafe(25) for name in native.BOARDS}
-    for username, password in passwords.items():
-        accounts.save_user(username, password, admin=username == "pilot-admin", services=["jellyfin"])
+    # Native account storage creates its schema only when the first admin is provisioned.
+    accounts.save_user("pilot-admin", passwords["pilot-admin"], admin=True)
+    accounts.save_user("pilot-standard", passwords["pilot-standard"], services=["jellyfin"])
     outer = FastAPI()
     proofs = Tickets()
     cors = {"Access-Control-Allow-Origin": WIDGET_ORIGIN, "Access-Control-Allow-Credentials": "true",
@@ -131,10 +132,18 @@ def check(root):
                 page = context.new_page()
                 native.homarr_login(page,username,native.BOARDS[username])
                 frame = page.locator(f'iframe[src="{WIDGET}"]').content_frame
+                observed = []
+                page.on("response", lambda response: observed.append((response.request.method, response.url.split("?")[0], response.status))
+                        if "/__launch/proof" in response.url or "/api/session" in response.url or "/api/services" in response.url else None)
                 frame.get_by_label("Utente", exact=True).fill(username)
                 frame.get_by_label("Password", exact=True).fill(passwords[username])
                 frame.get_by_role("button",name="Accedi",exact=True).click()
-                expect(frame.locator(".tile")).to_have_count(expected)
+                try:
+                    expect(frame.locator(".tile")).to_have_count(expected)
+                except AssertionError:
+                    print("Browser request statuses:", observed)
+                    print("Widget status:", frame.locator("#monitor-message").text_content())
+                    raise
                 expect(frame.locator("#login")).to_be_hidden()
                 expect(frame.locator("#launch-links a")).to_have_count(0)
                 assert frame.locator("body").evaluate("el => el.scrollWidth <= el.ownerDocument.documentElement.clientWidth + 1")
