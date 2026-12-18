@@ -24,3 +24,21 @@ Beszel admin. Uptime Kuma can provide coarse status from a dedicated,
 sanitized status page, not an unrestricted public status catalog. Neither is
 needed for this pilot. See [Beszel integration](https://homarr.dev/docs/integrations/beszel/)
 and [Uptime Kuma integration](https://homarr.dev/docs/integrations/uptime-kuma/).
+
+## Refresh policy
+
+Keeping charts manual is intentional: the existing metrics cache lives for
+four seconds. On a miss, the backend probes each catalog container through a
+four-worker pool; host and per-container values are computed together even
+though the embedded CPU/RAM charts use only host fields. The first Docker CPU
+sample can wait about one second per running container. A 60-second timer
+would therefore trigger a cold, full scan on each tick for a visible admin
+tab. Browser cancellation would not reclaim already-started probes.
+
+Each manual refresh revalidates the session through the backend, disables the
+button while a request is active and keeps at most 12 samples per chart. Logout
+invalidates results in flight and removes displayed data. For automatic charts,
+first verify a lightweight host-only, read-only metrics endpoint or a cached
+Beszel history feed with a scoped account. Then test one refresh per minute
+only while visible, cancellation on logout/background and role revalidation;
+do not re-enable polling over the existing full-container stats route.
