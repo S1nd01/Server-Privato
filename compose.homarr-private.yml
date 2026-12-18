@@ -8,7 +8,8 @@ services:
     environment:
       HOMARR_BRIDGE_ENABLED: "1"
       HOMARR_ORIGIN: "https://${HOMARR_PUBLIC_HOST:?set an attested exact private TLS host}"
-      HOMARR_CONTROLS_ORIGIN: "https://${HOMARR_CONTROLS_HOST:?set an attested exact private TLS host}"
+      HOMARR_CONTROLS_ORIGIN: "https://${HOMARR_PUBLIC_HOST:?set an attested exact private TLS host}"
+      HOMARR_CONTROLS_WIDGET_ORIGIN: "https://${HOMARR_CONTROLS_HOST:?set an attested exact private TLS host}"
       API_TOKEN: !reset null
       API_TOKEN_HASH: !reset null
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers", "--no-access-log"]
