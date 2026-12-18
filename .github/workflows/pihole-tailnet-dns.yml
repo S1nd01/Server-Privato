@@ -1,0 +1,28 @@
+name: Staged Pi-hole tailnet DNS
+on:
+  push:
+    branches: [staging/pihole-tailnet-dns]
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=src/scripts python3 src/scripts/test_pihole_tailnet_dns_preflight.py -v
+      - name: Run private DNS UDP/TCP synthetic bridge
+        run: |
+          set -euo pipefail
+          docker network create --internal --subnet 10.89.16.0/27 private-dns-fixture-tools
+          docker network create --internal --subnet 10.89.53.0/28 private-dns-fixture-upstream
+          trap 'docker rm -f private-dns-fixture >/dev/null 2>&1 || true; docker network rm private-dns-fixture-tools private-dns-fixture-upstream' EXIT
+          img=python:3.12-alpine
+          fixture="$PWD/src/scripts/pihole_tailnet_dns_fixture.py:/fixture.py:ro"
+          docker run -d --name private-dns-fixture --network private-dns-fixture-tools --ip 10.89.16.30 \
+            -v "$fixture" "$img" python /fixture.py serve
+          docker network connect --ip 10.89.53.3 private-dns-fixture-upstream private-dns-fixture
+          test -z "$(docker port private-dns-fixture)"
+          docker run --rm --network private-dns-fixture-tools -v "$fixture" "$img" python /fixture.py client
