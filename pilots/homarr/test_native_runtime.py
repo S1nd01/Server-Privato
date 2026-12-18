@@ -236,6 +236,55 @@ def capture(layout_page, widget, label):
         layout_page.screenshot(path=str(target / (label + ".png")), full_page=True)
 
 
+def assert_management(frame):
+    def click(label):
+        frame.get_by_role("button", name=label, exact=True).click()
+
+    def change(label):
+        click(label)
+        click("Conferma")
+
+    click("Gestione servizi")
+    click("Dettagli Jellyfin")
+    expect(frame.get_by_role("heading", name="Jellyfin · Attivo")).to_be_visible()
+    click("Ferma Jellyfin")
+    click("Annulla")
+    expect(frame.get_by_role("heading", name="Jellyfin · Attivo")).to_be_visible()
+    change("Ferma Jellyfin")
+    expect(frame.get_by_role("heading", name="Jellyfin · Fermo")).to_be_visible()
+    change("Avvia Jellyfin")
+    expect(frame.get_by_role("heading", name="Jellyfin · Attivo")).to_be_visible()
+    frame.get_by_text("jellyfin-fixture · Attivo", exact=True).click()
+    click("Leggi log")
+    expect(frame.locator("#management-view pre")).to_contain_text("warning synthetic")
+    frame.get_by_label("Filtro log").select_option("Errori")
+    expect(frame.locator("#management-view pre")).to_have_text("error synthetic <script>fixture</script>")
+    assert frame.locator("#management-view pre script").count() == 0
+    change("Riavvia jellyfin-fixture")
+    expect(frame.locator("#management-notice")).to_have_text("Operazione completata.")
+    click("Dettagli Pi-hole")
+    expect(frame.get_by_role("heading", name="Pi-hole · Attivo")).to_be_visible()
+    expect(frame.get_by_role("button", name="Ferma Pi-hole", exact=True)).to_have_count(0)
+    click("Modalità")
+    change("Applica Risparmio")
+    expect(frame.locator("#management-notice")).to_contain_text("Container saltati: 1")
+    click("Backup e snapshot")
+    expect(frame.get_by_text("Avvio copia non disponibile:", exact=False)).to_be_visible()
+    expect(frame.get_by_role("button", name="Avvia copia conservativa", exact=True)).to_have_count(0)
+    click("Leggi snapshot")
+    expect(frame.get_by_text("11111111", exact=False)).to_be_visible()
+    click("Leggi log backup")
+    expect(frame.locator("#management-view pre")).to_have_text("synthetic log backup")
+    change("Verifica archivio")
+    expect(frame.locator("#management-notice")).to_contain_text("Operazione accodata")
+    click("Backup e snapshot")
+    change("Avvia copia conservativa")
+    expect(frame.locator("#management-notice")).to_contain_text("Operazione accodata")
+    click("Leggi snapshot")
+    expect(frame.get_by_text("11111111", exact=False)).to_be_visible()
+    expect(frame.get_by_text("22222222", exact=False)).to_be_visible()
+
+
 def browser_check(root):
     with controls(root) as (passwords, events), sync_playwright() as pw:
         hosts = "--host-resolver-rules=MAP *.homeserver.test 127.0.0.1"
@@ -351,9 +400,16 @@ def browser_check(root):
                         )
                         assert direct == 403
                 if admin:
+                    assert_management(frame)
+                    frame.get_by_role("button", name="Backup e snapshot", exact=True).click()
+                    expect(frame.get_by_role("heading", name="Backup e ripristino")).to_be_visible()
                     frame.locator("#admin-tools summary").click()
                     capture(layout_page=page, widget=frame, label="desktop")
                     frame.locator("#admin-tools summary").click()
+                else:
+                    expect(frame.locator("#management")).to_have_count(0)
+                    for route in ("/api/services/jellyfin", "/api/modes", "/api/backup/status"):
+                        assert frame.locator("body").evaluate("async (_, url) => (await fetch(url)).status", route) == 403
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
                 check("Servizi", "services:401")
@@ -413,7 +469,10 @@ def browser_check(root):
             panel_login_api(ctx, "pilot-admin", passwords["pilot-admin"])
             navigate_launch(ctx, "jellyfin", 403)
             ctx.close()
-        assert events == ["synthetic backup", "synthetic restart"]
+        assert events == ["synthetic backup", ("service", "jellyfin", None, "restart"),
+                          ("service", "jellyfin", None, "stop"), ("service", "jellyfin", None, "start"),
+                          ("service", "jellyfin", "jellyfin-fixture", "restart"),
+                          ("mode", "risparmio"), ("backup", "check", False), ("backup", "backup", True)], events
 
 
 if __name__ == "__main__":

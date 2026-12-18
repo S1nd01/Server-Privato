@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from launcher_fixture import Launcher, SERVICES, SERVICE_CATEGORIES
+from management_fixture import mount as mount_management
 from playwright.sync_api import sync_playwright
 import uvicorn
 
@@ -120,8 +121,12 @@ FRAME = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="w
 <label>Password<input type="password" name="password"></label><button>Accedi</button></form>
 <div id="launch-links" data-origin="__LAUNCH_ORIGIN__" data-viewer="__VIEWER__"></div>
 <details id="admin-tools" open><summary>Comandi</summary><button id="services">Servizi</button>__ADMIN_CONTROLS__
-<button id="logout">Esci</button><output id="status"></output></details><script src="/widget.js"></script>"""
+__MANAGEMENT__<button id="logout">Esci</button><output id="status"></output></details><script src="/widget.js"></script>"""
 
+MANAGEMENT = """<div id="management" hidden>
+<nav id="management-nav" aria-label="Gestione server"></nav>
+<p id="management-notice" role="status"></p><section id="management-view"></section>
+</div><script src="/management-widget.js" defer></script>"""
 MONITOR = """<section aria-label="Monitoraggio">
   <h2>Stato servizi</h2><button id="refresh-monitor" type="button">Aggiorna monitoraggio</button>
   __RESOURCE_CHARTS__
@@ -174,6 +179,7 @@ def make_app(port, homarr_port=None, enable_launcher=False):
         admin_controls = ('<button id="users">Utenti</button><button id="backup">Backup</button>'
                           '<button id="control">Riavvia servizio</button>') if request.url.path == "/widget" else ""
         return HTMLResponse(FRAME.replace("__ADMIN_CONTROLS__", admin_controls)
+                            .replace("__MANAGEMENT__", MANAGEMENT if launch and request.url.path == "/widget" else "")
                             .replace("__LAUNCH_ORIGIN__", trusted_origin if launch else "")
                             .replace("__VIEWER__", "true" if request.url.path.endswith("/viewer") else "false")
                             .replace("__MONITOR__", MONITOR.replace("__RESOURCE_CHARTS__",
@@ -212,6 +218,11 @@ def make_app(port, homarr_port=None, enable_launcher=False):
           .tiles small.offline { color:#ffadae; }
           #admin-tools { border:1px solid #293345; border-radius:8px; padding:7px; font-size:.78rem; }
           summary { cursor:pointer; }
+          #management { padding:6px 0; border-top:1px solid #394355; margin-top:6px; }
+          #management-nav { display:flex; flex-wrap:wrap; }
+          #management-view { overflow-wrap:anywhere; }
+          #management-view pre { max-height:12rem; overflow:auto; white-space:pre-wrap; }
+          #management-view details, #management-view [data-confirm] { padding:6px; margin:4px 0; border:1px solid #394355; border-radius:6px; }
           form { display:flex; flex-wrap:wrap; gap:8px; }
           input, button { max-width:100%; margin:2px; border:1px solid #536984; border-radius:6px; padding:4px 6px; }
           @media (max-width:750px) { #launch-links { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -230,6 +241,11 @@ def make_app(port, homarr_port=None, enable_launcher=False):
         response.set_cookie(accounts.COOKIE, accounts.new_session(user),
                             secure=True, httponly=True, samesite="strict", path="/api")
         return {"role": user["role"]}
+
+    @app.get("/management-widget.js")
+    def management_script():
+        return PlainTextResponse(Path(__file__).with_name("management-widget.js").read_text(encoding="utf-8"),
+                                 media_type="application/javascript")
 
     @app.get("/metrics-widget.js")
     def metrics_script():
@@ -273,6 +289,9 @@ def make_app(port, homarr_port=None, enable_launcher=False):
             launch.require_admin_operation(req, req.state.user, "backup")
         events.append("synthetic backup")
         return {}
+
+    if launch:
+        mount_management(app, launch, auth.require_access, events)
 
     @app.post("/api/services/jellyfin/restart", dependencies=[Depends(auth.require_access)])
     def control(req: Request):
