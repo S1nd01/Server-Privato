@@ -48,11 +48,13 @@ jobs:
           work=$(mktemp -d)
           cp "$archive" "$work/"
           cp pilots/homarr/Dockerfile.alpine-archive "$work/Dockerfile"
-          redis=redis:8.8.4-alpine
-          digest=$(docker buildx imagetools inspect "$redis" | awk '/^Digest:/ {print $2; exit}')
+          redis=redis:8.8.6-alpine3.23
+          docker pull "$redis"
+          manifest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$redis")
+          digest=${manifest##*@}
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "Redis image: $redis@$digest"
-          docker build --progress plain --build-arg "REDIS_IMAGE=$redis@$digest" --tag homarr-alpine:ci "$work"
+          docker buildx build --load --progress plain --build-arg "REDIS_IMAGE=$redis@$digest" --tag homarr-alpine:ci "$work"
           docker tag homarr-alpine:ci homarr-hardened:ci
           docker pull "$redis@$digest"
           docker tag "$redis@$digest" homarr-alpine-redis-origin:ci
