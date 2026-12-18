@@ -96,6 +96,7 @@ def server(root):
     thread = threading.Thread(target=instance.run, daemon=True)
     with patch.dict(os.environ, {"HOMARR_CONTROLS_ORIGIN":HOME,"HOMARR_CONTROLS_WIDGET_ORIGIN":WIDGET_ORIGIN}), \
          patch.object(main,"_client",lambda:docker), patch.object(main.desired,"record",Mock()), \
+         patch.object(main.login_history,"FILE",root / "ephemeral-history.db"), \
          patch.object(main.stats,"collect",lambda _: {"host":{"cpu_percent":31.5,"mem_total":8000,"mem_used":2000}}):
         thread.start()
         try:
@@ -142,6 +143,7 @@ def check(root):
                     expect(frame.locator("#value-cpu")).to_have_text("31.5%")
                     frame.locator("#admin-tools summary").click()
                     frame.get_by_role("button",name="Gestione servizi",exact=True).click()
+                    expect(frame.get_by_role("button",name="Dettagli RomM",exact=True)).to_have_count(0)
                     frame.get_by_role("button",name="Dettagli Jellyfin",exact=True).click()
                     expect(frame.get_by_text("Film, serie e musica in streaming",exact=True)).to_be_visible()
                     frame.get_by_role("button",name="Ferma Jellyfin",exact=True).click()

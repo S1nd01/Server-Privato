@@ -48,15 +48,16 @@ update.addEventListener("click", async () => {
     if (generation !== current) return;
     if (!Array.isArray(rows)) throw new Error("format");
     list.replaceChildren();
-    renderLaunch(rows);
-    const ordered = [...rows].sort((a,b) => Number(b.id === "jellyfin") - Number(a.id === "jellyfin"));
+    const listed = rows.filter(row => row.id !== "romm");
+    renderLaunch(listed);
+    const ordered = [...listed].sort((a,b) => Number(b.id === "jellyfin") - Number(a.id === "jellyfin"));
     for (const service of ordered) {
       if (typeof service.name !== "string" || !Object.hasOwn(labels, service.status)) continue;
       const item = document.createElement("li");
       item.textContent = service.name + ": " + labels[service.status];
       list.append(item);
     }
-    message.textContent = "Stato dei servizi aggiornato.";
+    message.textContent = "Stato aggiornato. Apertura diretta non configurata.";
     if (role !== "admin") return;
     // The existing server enforces admin access. Board URLs never grant backend privileges.
     const { host } = await controlsRequest("/api/stats");

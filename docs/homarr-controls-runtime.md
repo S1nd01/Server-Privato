@@ -1,6 +1,6 @@
 # Runtime dei controlli Homarr (staging, non distribuire)
 
-Il widget usa la board privata nativa Homarr e il backend FastAPI esistente. Non carica il vecchio frontend, non importa App globali, non contiene URL dei servizi né statistiche simulate. Le tessere mostrano solo le righe autorizzate di GET /api/services; l'apertura diretta è disabilitata fino al collaudo di un launcher con controllo dell'ingresso effettivo dei servizi. Il layout compatto e i colori già approvati rimangono invariati.
+Il widget usa la board privata nativa Homarr e il backend FastAPI esistente. Non carica il vecchio frontend, non importa App globali, non contiene URL dei servizi né statistiche simulate. Le tessere mostrano solo le righe autorizzate di GET /api/services; l'apertura diretta è disabilitata fino al collaudo di un launcher con controllo dell'ingresso effettivo dei servizi. RomM non viene proposta come tessera, comando o nuovo permesso; il widget non cancella i dati. Il layout compatto e i colori già approvati rimangono invariati.
 
 ## Contratto di integrazione
 

@@ -39,7 +39,7 @@ if (adminArea) {
     view.append(component("h3", "Gestione servizi"));
     const detail = component("section", ""); detail.setAttribute("aria-label", "Dettagli servizio");
     const choices = component("div", "");
-    for (const row of rows) if (safe.test(row.id)) {
+    for (const row of rows) if (row.id !== "romm" && safe.test(row.id)) {
       button(choices, "Dettagli " + row.name, async () => {
         const selection = ++version; detail.replaceChildren();
         await service(detail, row.id, selection);
@@ -168,7 +168,7 @@ if (adminArea) {
     const password = field(form,"Password nuova","password"); password.autocomplete = "new-password"; password.minLength = 15; password.maxLength = 128;
     const grants = component("fieldset",""); grants.append(component("legend","Servizi assegnati")); form.append(grants);
     const allowed = new Map();
-    for (const app of data.services || []) if (safe.test(app.id)) {
+    for (const app of data.services || []) if (app.id !== "romm" && safe.test(app.id)) {
       const label = component("label",app.name);
       const checkbox = component("input",""); checkbox.type = "checkbox"; label.prepend(checkbox); grants.append(label);
       allowed.set(app.id, checkbox);
@@ -234,7 +234,7 @@ if (adminArea) {
     for (const disk of host.disks || []) view.append(component("p", disk.label + ": " + value(mib(disk.used)," MiB") + " usati"));
     const services = component("details",""); services.append(component("summary","Risorse per servizio"));
     for (const [sid, serviceStats] of Object.entries(stats.services || {}))
-      services.append(component("p",sid + " · CPU " + value(serviceStats.cpu_percent,"%") + " · RAM " + value(mib(serviceStats.mem_bytes)," MiB")));
+      if (sid !== "romm") services.append(component("p",sid + " · CPU " + value(serviceStats.cpu_percent,"%") + " · RAM " + value(mib(serviceStats.mem_bytes)," MiB")));
     view.append(services,component("h4","Accessi degli ultimi sette giorni"));
     for (const day of visits || []) view.append(component("p", day.day + ": " + day.count));
     if (!reboot.enabled) { view.append(component("p","Riavvio host disabilitato.")); return; }
