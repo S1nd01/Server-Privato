@@ -1,0 +1,55 @@
+name: Selected utilities readiness
+on:
+  push:
+    branches: [feat/selected-utilities-pilot]
+    paths:
+      - pilot/selected-utilities/**
+      - .github/workflows/selected-utilities-pilot.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VIKUNJA_PUBLIC_URL: http://127.0.0.1:13456/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact artifacts and verify archive and image SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash pilot/selected-utilities/import.sh
+      - name: Verify isolation, startup, private access, and task CRUD
+        working-directory: pilot/selected-utilities
+        run: |
+          set -euo pipefail
+          export VIKUNJA_SECRET="$(openssl rand -hex 32)" TEST_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$VIKUNJA_SECRET"
+          echo "::add-mask::$TEST_PASSWORD"
+          docker compose -f compose.yml config --format json | jq -e '(.services|keys) == ["excalidraw","it-tools","vikunja"] and ([.services[] | select((.ports // [] | length) != 0)] | length) == 0 and ([.networks[].internal] | all)'
+          c=(docker compose -f compose.yml -f compose.loopback.yml)
+          trap '"${c[@]}" logs --no-color; "${c[@]}" down -v' EXIT
+          "${c[@]}" up -d
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18094/ -o /tmp/it.html
+          grep -qi 'IT Tools' /tmp/it.html
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:18095/ -o /tmp/draw.html
+          grep -qi 'Excalidraw' /tmp/draw.html
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:13456/api/v1/info | jq -e '.version | contains("2.9.1")'
+          "${c[@]}" exec -T vikunja /app/vikunja/vikunja user create --username fixture --email fixture@example.org --password "$TEST_PASSWORD"
+          python3 test-vikunja.py
+          "${c[@]}" up -d --force-recreate vikunja
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:13456/api/v1/info >/dev/null
+          python3 test-vikunja.py
+      - name: Strict complete-image Trivy gate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/utility-scan/cache"
+          scanner=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          for image in it-tools:pilot excalidraw:pilot vikunja/vikunja@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a; do
+            echo "Scan $image"
+            docker save "$image" -o "$RUNNER_TEMP/utility-scan/candidate.tar"
+            docker run --rm -v "$RUNNER_TEMP/utility-scan/candidate.tar:/scan/candidate.tar:ro" -v "$RUNNER_TEMP/utility-scan/cache:/cache" "$scanner" image --cache-dir /cache --input /scan/candidate.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+          done

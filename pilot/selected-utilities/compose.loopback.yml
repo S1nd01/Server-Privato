@@ -1,0 +1,8 @@
+# Explicit optional access from the Docker host. Never expose these ports on LAN.
+services:
+  it-tools:
+    ports: ["127.0.0.1:18094:80"]
+  excalidraw:
+    ports: ["127.0.0.1:18095:80"]
+  vikunja:
+    ports: ["127.0.0.1:13456:3456"]
