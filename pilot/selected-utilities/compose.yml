@@ -1,0 +1,52 @@
+name: homeserver-selected-utilities
+services:
+  it-tools:
+    image: it-tools:pilot
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt: [no-new-privileges:true]
+    networks: [it_tools]
+  excalidraw:
+    image: excalidraw:pilot
+    pull_policy: never
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt: [no-new-privileges:true]
+    networks: [excalidraw]
+  vikunja:
+    image: vikunja/vikunja@sha256:16a1048ae97df4a591b5f58e7481445c96a1fbc66bf63c0d76533259612f200a
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 128
+    security_opt: [no-new-privileges:true]
+    environment:
+      VIKUNJA_SERVICE_PUBLICURL: ${VIKUNJA_PUBLIC_URL:?Set actual private entry URL}
+      VIKUNJA_SERVICE_SECRET: ${VIKUNJA_SECRET:?Set an independent strong secret}
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "false"
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_DATABASE_PATH: /db/vikunja.db
+    volumes:
+      - type: bind
+        source: ${VIKUNJA_DATA_DIR:?Prepare Vikunja private data first}/db
+        target: /db
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VIKUNJA_DATA_DIR:?Prepare Vikunja private data first}/files
+        target: /app/vikunja/files
+        bind:
+          create_host_path: false
+    networks: [vikunja]
+networks:
+  it_tools:
+    internal: true
+  excalidraw:
+    internal: true
+  vikunja:
+    internal: true
