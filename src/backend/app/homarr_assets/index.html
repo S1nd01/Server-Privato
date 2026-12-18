@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="it" data-homarr-origin="__HOMARR_ORIGIN__">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controlli server</title><link rel="stylesheet" href="/controls/widget.css">
+<h1>Controlli</h1>
+<section aria-label="Monitoraggio">
+  <h2>Stato servizi</h2><button id="refresh-monitor" type="button" hidden>Aggiorna monitoraggio</button>
+<div id="monitor-resources" hidden>
+  <h2>Risorse host</h2>
+  <p>CPU: <output id="value-cpu"></output></p>
+  <svg id="chart-cpu" role="img" aria-label="Grafico CPU" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#2563eb" stroke-width="2" fill="none" />
+  </svg>
+  <p>RAM: <output id="value-ram"></output></p>
+  <svg id="chart-ram" role="img" aria-label="Grafico RAM" width="120" height="56" viewBox="0 0 120 56">
+    <polyline stroke="#15803d" stroke-width="2" fill="none" />
+  </svg>
+</div>
+  <p id="monitor-message" role="status"></p><ul id="monitor-services"></ul>
+</section>
+<form id="login" hidden>
+  <label>Utente<input name="username" autocomplete="username" maxlength="64" required></label>
+  <label>Password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+  <button>Accedi</button>
+</form>
+<div id="launch-links"></div>
+<details id="admin-tools" hidden><summary>Comandi</summary>
+  <div id="management" hidden>
+    <nav id="management-nav" aria-label="Gestione server"></nav>
+    <p id="management-notice" role="status"></p><section id="management-view"></section>
+  </div>
+  <button id="logout" type="button">Esci</button>
+</details>
+<script src="/controls/runtime.js" defer></script>
+<script src="/controls/management.js" defer></script>
+<script src="/controls/metrics.js" defer></script>
+</html>

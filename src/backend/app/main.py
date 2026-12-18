@@ -1,5 +1,6 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, suppress
 
 import logging
 import os
@@ -17,7 +18,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import access, accounts, backup, desired, login_history, stats, tailscale
+from . import access, accounts, backup, desired, homarr_bridge, login_history, stats, tailscale
+from .homarr_controls import controls_app
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import MODES, NETWORK_PROVIDERS, SERVICES
@@ -29,13 +31,21 @@ async def lifespan(_app: FastAPI):
     # (dockerutil.py): piu' thread di cosi' resterebbero solo in coda sulla stessa connessione.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 16
     retention_stop = backup.start_retention_worker()
+    reaper = asyncio.create_task(homarr_bridge.reap_expired_proofs()) if homarr_bridge.enabled() else None
     try:
         yield
     finally:
         retention_stop.set()
+        if reaper is not None:
+            reaper.cancel()
+            with suppress(asyncio.CancelledError):
+                await reaper
 
 
 app = FastAPI(
+    docs_url=None if homarr_bridge.enabled() else "/docs",
+    redoc_url=None if homarr_bridge.enabled() else "/redoc",
+    openapi_url=None if homarr_bridge.enabled() else "/openapi.json",
     title="Homeserver API",
     version="0.5.0",
     dependencies=[Depends(require_access)],
@@ -44,6 +54,8 @@ app = FastAPI(
 app.include_router(access.router)
 app.include_router(tailscale.router)
 app.include_router(backup.router)
+app.include_router(homarr_bridge.router)
+app.mount("/controls", controls_app, name="homarr-controls")
 
 
 @app.exception_handler(RequestValidationError)
@@ -147,7 +159,7 @@ def login_with_password(body: Credentials, request: Request, response: Response)
     token = accounts.new_session(user) if user else None
     if not token:
         raise HTTPException(401, "Username o password non validi")
-    accounts.logout(request.cookies.get(accounts.COOKIE))
+    accounts.logout(request.cookies.get(accounts.COOKIE), revoke_homarr=homarr_bridge.enabled())
     response.set_cookie(accounts.COOKIE, token, max_age=accounts.SESSION_SECONDS,
                         secure=True, httponly=True, samesite="strict", path="/api")
     login()
@@ -156,7 +168,7 @@ def login_with_password(body: Credentials, request: Request, response: Response)
 
 @app.post("/api/session/logout", status_code=204)
 def logout(request: Request, response: Response):
-    accounts.logout(request.cookies.get(accounts.COOKIE))
+    accounts.logout(request.cookies.get(accounts.COOKIE), revoke_homarr=homarr_bridge.enabled())
     response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
 
 

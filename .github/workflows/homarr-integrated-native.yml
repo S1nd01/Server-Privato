@@ -1,0 +1,28 @@
+name: Integrated native Homarr source checks
+on:
+  push:
+    branches: [staging/homarr-integrated-native]
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/backend/requirements.txt httpx==0.28.1 pytest
+      - run: PYTHONPATH=src/backend python pilots/homarr/test_native_bridge.py -v
+      - run: PYTHONPATH=src/backend python -m pytest -q src/backend/tests/test_homarr_controls_runtime.py src/backend/tests/test_backup_preserve.py
+      - name: Validate private Nginx and Compose wiring
+        run: |
+          docker run --rm --add-host backend:127.0.0.1 --add-host homarr:127.0.0.1 \
+            -e HOMARR_PUBLIC_HOST=homarr.example.test -e HOMARR_CONTROLS_HOST=controls.example.test \
+            -e 'NGINX_ENVSUBST_FILTER=^(HOMARR_PUBLIC_HOST|HOMARR_CONTROLS_HOST)$' \
+            -v "$PWD/nginx/homarr-private.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+            nginx:alpine nginx -t
+          python pilots/homarr/test_native_bridge_overlay.py
