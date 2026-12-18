@@ -36,6 +36,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
+    docs_url=None if homarr_bridge.enabled() else "/docs",
+    redoc_url=None if homarr_bridge.enabled() else "/redoc",
+    openapi_url=None if homarr_bridge.enabled() else "/openapi.json",
     title="Homeserver API",
     version="0.5.0",
     dependencies=[Depends(require_access)],
