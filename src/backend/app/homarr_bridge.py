@@ -1,4 +1,5 @@
 """Fail-closed Homarr gate for the native FastAPI controls (opt-in)."""
+from asyncio import sleep
 from concurrent.futures import TimeoutError
 from hashlib import sha256
 import http.client
@@ -52,7 +53,7 @@ def setup():
         u = urlsplit(origin)
         host = u.hostname or ""
         parts = host.split(".")
-        if origin != "https://" + host or len(parts) < 3 or len(host) > 253 or not all(
+        if origin != "https://" + host or len(parts) < 3 or parts[-1].isdigit() or len(host) > 253 or not all(
             LABEL.fullmatch(part) for part in parts
         ):
             raise ValueError("Expected an exact HTTPS DNS origin on port 443")
@@ -189,12 +190,27 @@ def bump_generation(db, token):
         """, (sha256(token.encode()).hexdigest(), int(time())))
 
 
+def _expire(now):
+    for key, item in tuple(_proofs.items()):
+        if item[0] <= now:
+            _proofs.pop(key)
+
+
+async def reap_expired_proofs():
+    try:
+        while True:
+            await sleep(2)
+            with _lock:
+                _expire(monotonic())
+    finally:
+        with _lock:
+            _proofs.clear()
+
+
 def _mint(record):
     now = monotonic()
     with _lock:
-        for key, item in tuple(_proofs.items()):
-            if item[0] <= now:
-                _proofs.pop(key)
+        _expire(now)
         if len(_proofs) >= 512:
             raise HTTPException(503, "Proof store busy")
         secret = secrets.token_urlsafe(32)
