@@ -17,7 +17,7 @@ import bcrypt
 from playwright.sync_api import expect, sync_playwright
 import uvicorn
 
-from release_catalog import add_catalog
+from launcher_fixture import SERVICES
 from test_embedded_controls import HOMARR, PANEL, SANDBOX, accounts, make_app
 
 
@@ -140,15 +140,13 @@ def write_native_layout(ctx, name, permitted):
                                        "allowMicrophone", "allowCamera", "allowGeolocation", "allowModals")}
     placements = [
         {"layoutId": layout["id"], "sectionId": section["id"], "xOffset": 0, "yOffset": 0,
-         "width": layout["columnCount"], "height": 10}
+         "width": layout["columnCount"], "height": 6 if layout["columnCount"] >= 12 else 10}
         for layout in board["layouts"]
     ]
     content = {"id": board["id"], "sections": [section], "items": [
         {"id": name + "-widget", "kind": "iframe", "options": options, "advancedOptions": {},
          "integrationIds": [], "layouts": placements}
     ]}
-    if name == BOARDS["pilot-admin"]:
-        content = add_catalog(board, content)
     result = ctx.request.post(HOME + "/api/trpc/board.saveBoard", data={"json": content})
     assert result.status == (200 if permitted else 404), (result.status, result.text()[:400])
     created = native_read(ctx, name, True)["items"]
@@ -213,7 +211,20 @@ def navigate_launch(ctx, sid, expected):
 
 def capture(layout_page, widget, label):
     for text in ("Streaming", "Foto", "Downloader", "Utility", "Sicurezza", "Altro"):
-        expect(layout_page.get_by_text(text, exact=True)).to_be_visible(timeout=30000)
+        expect(widget.get_by_role("heading", name=text, exact=True)).to_be_visible(timeout=30000)
+    expect(widget.locator("#login")).to_be_hidden()
+    assert widget.locator("#admin-tools").evaluate("el => !el.open")
+    expect(widget.locator("#launch-links a")).to_have_count(len(SERVICES))
+    assert widget.locator(".category").nth(4).get_by_role("link").evaluate_all(
+        'links => links.map(el => el.getAttribute("aria-label"))'
+    ) == ["Apri Vaultwarden", "Apri Pi-hole"]
+    assert widget.locator(".tiles").first.evaluate(
+        "el => getComputedStyle(el).gridTemplateColumns.split(' ').length"
+    ) == 2
+    if label == "desktop":
+        assert widget.locator("#launch-links a").evaluate_all(
+            "links => links.filter(el => el.getBoundingClientRect().bottom <= 580).length"
+        ) >= 12
     assert layout_page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert widget.locator("body").evaluate(
         "el => el.scrollWidth <= el.ownerDocument.documentElement.clientWidth + 1"
@@ -258,12 +269,7 @@ def browser_check(root):
                 homarr_login(page, username, board)
                 if not admin:
                     write_native_layout(ctx, board, False)
-                if admin:
-                    expect(page.get_by_text("Vaultwarden", exact=True)).to_be_visible(timeout=30000)
-                    expect(page.get_by_text("Pi-hole", exact=True)).to_be_visible()
-                    expect(page.get_by_text("Sicurezza", exact=True)).to_be_visible()
-                    expect(page.get_by_text("RomM (ROM)", exact=True)).to_have_count(0)
-                else:
+                if not admin:
                     # An ordinary authenticated user can query all global App records
                     # in Homarr, so none of these private catalog entries belong there.
                     response = ctx.request.get(HOME + "/api/trpc/app.selectable")
@@ -290,7 +296,9 @@ def browser_check(root):
                 frame.get_by_label("Utente").fill(username)
                 frame.get_by_label("Password").fill(passwords[username])
                 check("Accedi", "login:200")
-                expected = ",".join(sorted(accounts.ASSIGNABLE)) if admin else "jellyfin"
+                expect(frame.locator("#login")).to_be_hidden()
+                frame.locator("#admin-tools summary").click()
+                expected = ",".join(sorted(SERVICES)) if admin else "jellyfin"
                 check("Servizi", "services:200:" + expected)
                 refresh.click()
                 expect(frame.get_by_text("Jellyfin: Attivo", exact=True)).to_be_visible()
@@ -343,7 +351,9 @@ def browser_check(root):
                         )
                         assert direct == 403
                 if admin:
+                    frame.locator("#admin-tools summary").click()
                     capture(layout_page=page, widget=frame, label="desktop")
+                    frame.locator("#admin-tools summary").click()
                 assert page.url == HOME + board_route(board)
                 check("Esci", "logout:200")
                 check("Servizi", "services:401")
