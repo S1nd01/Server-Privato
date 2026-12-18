@@ -11,7 +11,13 @@ from time import monotonic
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
-SERVICES = {"jellyfin": "Jellyfin", "vaultwarden": "Vaultwarden"}
+from release_catalog import GROUPS, ROOT, catalog
+
+_SERVICE_DEFS = catalog(ROOT / "src/backend/app/services.py")
+SERVICE_CATEGORIES = {
+    sid: title for title, ids in GROUPS for sid in ids
+}
+SERVICES = {sid: _SERVICE_DEFS[sid]["name"] for sid in SERVICE_CATEGORIES}
 HOMARR_COOKIE = "homarr.session-token"
 ARRIVAL_COOKIE = "pilot_service_arrival"
 ADMIN_OPS = frozenset({"users", "backup", "control", "stats"})
