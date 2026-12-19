@@ -1,0 +1,133 @@
+name: Homarr loaded artifact native integration
+on:
+  push:
+    branches: [staging/homarr-integrated-native]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r src/backend/requirements.txt playwright==1.58.0 bcrypt==5.0.0 pytest==8.4.2 httpx==0.28.1
+      - run: |
+          PYTHONPATH=src/backend python -m pytest -q src/backend/tests/test_homarr_controls_runtime.py src/backend/tests/test_backup_preserve.py
+          for js in src/backend/app/homarr_assets/*.js; do node --check "$js"; done
+      - run: python -m playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: homarr-alpine-amd64-full-parity-candidate
+          run-id: 50400228201
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/homarr-artifact
+      - name: Load and confirm exact gated AMD64 image
+        run: |
+          cd "$RUNNER_TEMP/homarr-artifact"
+          sha256sum -c SHA256SUMS
+          docker load -i homarr-alpine-amd64.tar.gz
+          test "$(docker image inspect --format '{{.Id}}' homarr-alpine:ci)" = "$(cat IMAGE-ID.txt)"
+          test "$(cat IMAGE-ID.txt)" = sha256:dfc61b14625a1825200618ae012ec74753958fded297b1999ddfb7cc82a4f319
+      - name: Real Homarr and production widget with native FastAPI role bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx-light
+          fi
+          name=homarr-embedded-ci
+          fixture=$(mktemp -d)
+          cleanup() {
+            code=$?
+            if [[ "$code" != 0 ]]; then
+              docker logs --tail 60 "$name" 2>&1 || true
+              if [[ -f "$fixture/error.log" ]]; then sudo tail -30 "$fixture/error.log"; fi
+            fi
+            sudo nginx -p "$fixture/" -c "$fixture/nginx.conf" -s quit 2>/dev/null || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            sudo rm -rf "$fixture"
+            exit "$code"
+          }
+          trap cleanup EXIT
+          umask 077
+          mkdir "$fixture/appdata"
+          openssl rand -hex 32 > "$fixture/encryption"
+          openssl rand -base64 32 > "$fixture/auth"
+          sudo chown 10001:10001 "$fixture/appdata" "$fixture/encryption" "$fixture/auth"
+          docker run -d --name "$name" --memory=1g --pids-limit=256 --read-only --cap-drop ALL --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nodev,nosuid,size=64m,uid=10001,gid=10001,mode=0700 \
+            --tmpfs /run/nginx:rw,noexec,nodev,nosuid,size=256m,uid=10001,gid=10001,mode=0700 \
+            --tmpfs /app/apps/nextjs/.next/cache:rw,noexec,nodev,nosuid,size=64m,uid=10001,gid=10001,mode=0700 \
+            -p 127.0.0.1:17575:7575 -e SECRET_ENCRYPTION_KEY_FILE=/run/secrets/encryption -e AUTH_SECRET_FILE=/run/secrets/auth \
+            -v "$fixture/encryption:/run/secrets/encryption:ro" -v "$fixture/auth:/run/secrets/auth:ro" \
+            -v "$fixture/appdata:/appdata" homarr-alpine:ci
+          wait_for_homarr() {
+            for _ in $(seq 1 60); do
+              if curl -fsS --max-time 2 http://127.0.0.1:17575/api/health/live >/dev/null 2>&1; then return; fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_homarr
+          docker stop "$name"
+          sudo "$(command -v python)" pilots/homarr/test_integrated_native.py seed "$fixture/appdata/db/db.sqlite"
+          sudo cp "$fixture/appdata/db/db.sqlite" "$fixture/synthetic-homarr.sqlite"
+          sudo chown "$(id -u):$(id -g)" "$fixture/synthetic-homarr.sqlite"
+          export SYNTHETIC_HOMARR_DB="$fixture/synthetic-homarr.sqlite"
+          docker start "$name"
+          wait_for_homarr
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=homarr.homeserver.test \
+            -keyout "$fixture/key.pem" -out "$fixture/cert.pem" 2>/dev/null
+          echo '127.0.0.1 homarr.homeserver.test panel.homeserver.test' | sudo tee -a /etc/hosts >/dev/null
+          cat >"$fixture/nginx.conf" <<EOF
+          pid $fixture/nginx.pid;
+          error_log $fixture/error.log;
+          events {}
+          http {
+            access_log off;
+            server {
+              listen 127.0.0.1:443 ssl default_server;
+              server_name _;
+              ssl_certificate $fixture/cert.pem;
+              ssl_certificate_key $fixture/key.pem;
+              return 421;
+            }
+            server {
+              listen 127.0.0.1:443 ssl;
+              server_name homarr.homeserver.test;
+              ssl_certificate $fixture/cert.pem;
+              ssl_certificate_key $fixture/key.pem;
+              location = /__launch/proof {
+                proxy_pass http://127.0.0.1:17444;
+                proxy_set_header Host homarr.homeserver.test;
+              }
+              location ^~ /__launch/ { return 404; }
+              location / {
+                proxy_pass http://127.0.0.1:17575;
+                proxy_set_header Host homarr.homeserver.test;
+                proxy_set_header X-Forwarded-Host homarr.homeserver.test;
+                proxy_set_header X-Forwarded-Proto https;
+              }
+            }
+            server {
+              listen 127.0.0.1:443 ssl;
+              server_name panel.homeserver.test;
+              ssl_certificate $fixture/cert.pem;
+              ssl_certificate_key $fixture/key.pem;
+              location / {
+                proxy_pass http://127.0.0.1:17444;
+                proxy_set_header Host panel.homeserver.test;
+                proxy_set_header X-Forwarded-Proto https;
+              }
+            }
+          }
+          EOF
+          sudo nginx -p "$fixture/" -c "$fixture/nginx.conf"
+          SSL_CERT_FILE="$fixture/cert.pem" python pilots/homarr/test_integrated_native.py
