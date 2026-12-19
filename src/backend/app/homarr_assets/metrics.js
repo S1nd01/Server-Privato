@@ -59,12 +59,17 @@ update.addEventListener("click", async () => {
     }
     message.textContent = "Stato aggiornato. Apertura diretta non configurata.";
     if (role !== "admin") return;
-    // The existing server enforces admin access. Board URLs never grant backend privileges.
-    const { host } = await controlsRequest("/api/stats");
-    if (generation !== current) return;
-    draw("cpu", host?.cpu_percent);
-    draw("ram", host?.mem_total > 0 ? 100 * host.mem_used / host.mem_total : null);
-    resources.hidden = false;
+    // Keep service status independent of transient metrics errors.
+    try {
+      const { host } = await controlsRequest("/api/stats");
+      if (generation !== current) return;
+      draw("cpu", host?.cpu_percent);
+      draw("ram", host?.mem_total > 0 ? 100 * host.mem_used / host.mem_total : null);
+      resources.hidden = false;
+    } catch {
+      if (generation !== current) return;
+      resources.hidden = true;
+    }
     window.dispatchEvent(new Event("controls-admin-ready"));
   } catch {
     if (generation !== current) return;
