@@ -40,7 +40,6 @@ NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 JOB_NAME = "restic_job"
 JOB_LABEL = "hs.restic"
 GATE_LABEL = "hs.gate"   # lo aggiunge il filtro a ogni container che crea: cosi' riconosce i "suoi" anche senza nome (es. snapshots)
-RESTIC_SUBCOMMANDS = {"init", "backup", "forget", "check", "snapshots"}
 CREATE_ENV_KEYS = {"RESTIC_PASSWORD_FILE", "RESTIC_CACHE_DIR", "TZ", "GOMAXPROCS"}
 CREATE_LABEL_KEYS = {JOB_LABEL, "hs.kind"}
 # Chiavi del corpo di creazione che devono essere vuote (nulle, false, stringa o struttura vuota)
@@ -328,7 +327,7 @@ def _valid_restic_cmd(cmd) -> bool:
         "--tag", "homeserver", "--group-by", "host", "--keep-last",
     ]
     if len(cmd) == len(forget_prefix) + 1 and cmd[:len(forget_prefix)] == forget_prefix:
-        return bool(re.fullmatch(r"[1-9][0-9]{0,3}", cmd[-1]))
+        return bool(re.fullmatch(r"[1-9][0-9]{0,8}", cmd[-1]))
     if cmd[:len(RESTIC_BACKUP_PREFIX)] != list(RESTIC_BACKUP_PREFIX):
         return False
     i = len(RESTIC_BACKUP_PREFIX)
