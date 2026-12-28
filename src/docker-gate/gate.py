@@ -40,7 +40,6 @@ NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 JOB_NAME = "restic_job"
 JOB_LABEL = "hs.restic"
 GATE_LABEL = "hs.gate"   # lo aggiunge il filtro a ogni container che crea: cosi' riconosce i "suoi" anche senza nome (es. snapshots)
-RESTIC_SUBCOMMANDS = {"init", "backup", "forget", "check", "snapshots"}
 CREATE_ENV_KEYS = {"RESTIC_PASSWORD_FILE", "RESTIC_CACHE_DIR", "TZ", "GOMAXPROCS"}
 CREATE_LABEL_KEYS = {JOB_LABEL, "hs.kind"}
 # Chiavi del corpo di creazione che devono essere vuote (nulle, false, stringa o struttura vuota)
@@ -249,9 +248,8 @@ class Gate:
             if not _empty(data.get(k)):
                 raise Deny(f"create: il campo {k} deve essere vuoto")
         cmd = data.get("Cmd")
-        if not (isinstance(cmd, list) and len(cmd) >= 3 and all(isinstance(c, str) for c in cmd)
-                and cmd[:2] == ["-r", "/repo"] and cmd[2] in RESTIC_SUBCOMMANDS):
-            raise Deny("create: comando non ammesso (solo Restic su /repo)")
+        if not _valid_restic_cmd(cmd):
+            raise Deny("create: comando Restic o argomenti non ammessi")
         for e in data.get("Env") or []:
             if not isinstance(e, str) or e.split("=", 1)[0] not in CREATE_ENV_KEYS:
                 raise Deny("create: variabile d'ambiente non ammessa")
@@ -264,8 +262,10 @@ class Gate:
         hc = data.get("HostConfig") or {}
         if not isinstance(hc, dict) or set(hc) - HOSTCONFIG_KNOWN:
             raise Deny(f"create: HostConfig con campi non ammessi: {sorted(set(hc) - HOSTCONFIG_KNOWN) if isinstance(hc, dict) else hc}")
-        if hc.get("NetworkMode") not in (None, "", "default", "bridge"):
+        if hc.get("NetworkMode") not in (None, "", "default", "bridge", "none"):
             raise Deny("create: rete non ammessa")
+        # Restic opera solo su bind/volume locali: non deve poter raggiungere la rete.
+        hc["NetworkMode"] = "none"
         if not isinstance(hc.get("CpuShares", 0), int) or isinstance(hc.get("CpuShares"), bool):
             raise Deny("create: CpuShares non valido")
         mounts = []
@@ -288,6 +288,61 @@ class Gate:
             hc["Mounts"] = mounts
         data["Labels"] = {**labels, GATE_LABEL: "1"}
         return json.dumps(data).encode()
+
+
+# Comandi Restic ammessi: devono restare allineati a backup.py.
+# L'allowlist e' intenzionalmente completa: nessun argomento opzionale generico,
+# in particolare nessuna opzione che possa eseguire comandi o leggere file esterni.
+RESTIC_EXCLUDES = (
+    "ntfy/cache.db*", "seerr/config/logs", "radarr/config/logs", "radarr/config/MediaCover",
+    "sonarr/config/logs", "sonarr/config/MediaCover", "prowlarr/config/logs",
+    "qbittorrent/config/qBittorrent/logs", "immich/upload/thumbs", "immich/upload/encoded-video",
+    "vaultwarden/icon_cache", "vaultwarden/tmp", "jellyfin/config/log", "maintainerr/logs",
+    "syncthing/config/index-*",
+)
+RESTIC_SOURCES = (
+    "vaultwarden", "immich/upload", "pihole", "jellyfin/config", "seerr/config",
+    "radarr/config", "sonarr/config", "prowlarr/config", "qbittorrent/config",
+    "recyclarr/config", "maintainerr", "bazarr/config", "kuma", "ntfy", "beszel/data",
+    "unmanic/config", "panel", "tailscale", "syncthing", "romm/assets", "romm/config",
+    "copyparty/cfg",
+)
+RESTIC_BACKUP_PREFIX = (
+    "-r", "/repo", "backup", "--host", "homeserver", "--tag", "homeserver",
+    "--exclude-caches", "--read-concurrency", "2",
+)
+
+
+def _valid_restic_cmd(cmd) -> bool:
+    if not isinstance(cmd, list) or not all(isinstance(arg, str) for arg in cmd):
+        return False
+    if cmd == ["-r", "/repo", "init"]:
+        return True
+    if cmd in (["-r", "/repo", "check"], ["-r", "/repo", "check", "--read-data"]):
+        return True
+    if cmd == ["-r", "/repo", "snapshots", "--json", "--host", "homeserver"]:
+        return True
+    forget_prefix = [
+        "-r", "/repo", "forget", "--prune", "--host", "homeserver",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last",
+    ]
+    if len(cmd) == len(forget_prefix) + 1 and cmd[:len(forget_prefix)] == forget_prefix:
+        return bool(re.fullmatch(r"[1-9][0-9]{0,8}", cmd[-1]))
+    if cmd[:len(RESTIC_BACKUP_PREFIX)] != list(RESTIC_BACKUP_PREFIX):
+        return False
+    i = len(RESTIC_BACKUP_PREFIX)
+    for excluded in RESTIC_EXCLUDES:
+        if cmd[i:i + 2] != ["--exclude", f"/source/{excluded}"]:
+            return False
+        i += 2
+    paths = cmd[i:]
+    allowed = {f"/source/{path}" for path in RESTIC_SOURCES} | {"/photos"}
+    if not paths or any(path not in allowed for path in paths) or len(set(paths)) != len(paths):
+        return False
+    expected = [f"/source/{path}" for path in RESTIC_SOURCES if f"/source/{path}" in paths]
+    if "/photos" in paths:
+        expected.append("/photos")
+    return paths == expected
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):

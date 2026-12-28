@@ -60,12 +60,20 @@ def no(g, method, target, body=None):
         ok(g, method, target, body)
 
 
+def valid_backup_cmd():
+    cmd = ["-r", "/repo", "backup", "--host", "homeserver", "--tag", "homeserver",
+           "--exclude-caches", "--read-concurrency", "2"]
+    for excluded in gate.RESTIC_EXCLUDES:
+        cmd += ["--exclude", f"/source/{excluded}"]
+    return cmd + ["/source/vaultwarden"]
+
+
 def good_create():
     return {
         "Hostname": None, "Domainname": None, "ExposedPorts": None, "User": None, "Tty": False, "OpenStdin": False,
         "StdinOnce": False, "AttachStdin": False, "AttachStdout": False, "AttachStderr": False,
         "Env": ["RESTIC_PASSWORD_FILE=/run/restic-pass", "TZ=Europe/Rome", "GOMAXPROCS=2"],
-        "Cmd": ["-r", "/repo", "backup", "/source"], "Image": IMG,
+        "Cmd": valid_backup_cmd(), "Image": IMG,
         "Volumes": {"/repo": {}, "/cache": {}, "/run/restic-pass": {}, "/source": {}},
         "NetworkDisabled": False, "Entrypoint": None, "WorkingDir": None,
         "HostConfig": {"NetworkMode": "default", "CpuShares": 256, "Binds": [
@@ -129,10 +137,28 @@ def test_job_con_etichetta_ma_immagine_diversa_rifiutato():
     no(g, "DELETE", f"/containers/{JOBID}")
 
 
+def test_allowlist_restic_accetta_solo_i_comandi_generati_dal_backend():
+    assert gate._valid_restic_cmd(["-r", "/repo", "init"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "check"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "check", "--read-data"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "snapshots", "--json", "--host", "homeserver"])
+    assert gate._valid_restic_cmd([
+        "-r", "/repo", "forget", "--prune", "--host", "homeserver",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last", "1",
+    ])
+    assert gate._valid_restic_cmd(valid_backup_cmd())
+    assert not gate._valid_restic_cmd(["-r", "/repo", "backup", "--stdin-from-command", "id"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd() + ["--json"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd()[:-1] + ["/source/unknown"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd()[:-1] + ["/photos", "/source/vaultwarden"])
+
+
 def test_creazione_valida_e_aggiunge_l_etichetta_del_filtro():
     g = make_gate()
     out = g.decide("POST", "/v1.44/containers/create?name=restic_job", json.dumps(good_create()).encode())
-    assert json.loads(out)["Labels"]["hs.gate"] == "1" and json.loads(out)["Labels"]["hs.kind"] == "backup"
+    created = json.loads(out)
+    assert created["Labels"]["hs.gate"] == "1" and created["Labels"]["hs.kind"] == "backup"
+    assert created["HostConfig"]["NetworkMode"] == "none"
     assert g.decide("POST", "/v1.44/containers/create", json.dumps(good_create()).encode())
 
 
@@ -141,6 +167,10 @@ def test_creazione_valida_e_aggiunge_l_etichetta_del_filtro():
     lambda b: b.update(Entrypoint=["/bin/sh"]),
     lambda b: b.update(Cmd=["-c", "id"]),
     lambda b: b.update(Cmd=["-r", "/repo", "rewrite"]),
+    lambda b: b.update(Cmd=valid_backup_cmd() + ["--stdin-from-command", "id"]),
+    lambda b: b.update(Cmd=valid_backup_cmd() + ["--password-command", "id"]),
+    lambda b: b.update(Cmd=valid_backup_cmd()[:-1] + ["/source/../../run/restic-pass"]),
+    lambda b: b.update(Cmd=valid_backup_cmd()[:-1] + ["/etc/shadow"]),
     lambda b: b.update(User="root"),
     lambda b: b.update(Tty=True),
     lambda b: b.update(Env=["LD_PRELOAD=/x"]),
@@ -337,14 +367,15 @@ def test_reale_job_di_backup_come_fa_il_backend(real):
             "hs_restic_cache": {"bind": "/cache", "mode": "rw"}, str(work): {"bind": "/source", "mode": "ro"}}
     env = {"RESTIC_PASSWORD_FILE": "/run/restic-pass", "RESTIC_CACHE_DIR": "/cache", "TZ": "Europe/Rome", "GOMAXPROCS": "2"}
     # come backup.start_job
-    c = client.containers.run(IMG_REAL, ["-r", "/repo", "backup", "/source"], name="restic_job", detach=True,
+    c = client.containers.run(IMG_REAL, valid_backup_cmd(), name="restic_job", detach=True,
                               labels={"hs.restic": "1", "hs.kind": "backup"}, environment=env, volumes=vols, cpu_shares=256, use_config_proxy=False)
     c.wait(timeout=30)
-    assert "restic -r /repo backup /source" in client.containers.get("restic_job").logs(tail=20).decode()
+    assert "restic -r /repo backup --host homeserver" in client.containers.get("restic_job").logs(tail=20).decode()
+    assert raw.containers.get("restic_job").attrs["HostConfig"]["NetworkMode"] == "none"
     assert client.containers.list(filters={"label": "hs.restic", "status": "running"}) == []
     client.containers.get("restic_job").remove(force=True)
     # come backup.snapshots (non detach, remove=True)
-    out = client.containers.run(IMG_REAL, ["-r", "/repo", "snapshots", "--json"], detach=False, remove=True, stdout=True,
+    out = client.containers.run(IMG_REAL, ["-r", "/repo", "snapshots", "--json", "--host", "homeserver"], detach=False, remove=True, stdout=True,
                                 stderr=False, environment=env, use_config_proxy=False, volumes={k: v for k, v in vols.items() if v["bind"] in ("/repo", "/run/restic-pass", "/cache")})
     assert b"restic -r /repo snapshots --json" in out and b"segreto" in out
     # tentativi di evasione tramite l'SDK
