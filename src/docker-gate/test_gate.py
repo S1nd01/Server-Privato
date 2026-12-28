@@ -137,6 +137,22 @@ def test_job_con_etichetta_ma_immagine_diversa_rifiutato():
     no(g, "DELETE", f"/containers/{JOBID}")
 
 
+def test_allowlist_restic_accetta_solo_i_comandi_generati_dal_backend():
+    assert gate._valid_restic_cmd(["-r", "/repo", "init"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "check"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "check", "--read-data"])
+    assert gate._valid_restic_cmd(["-r", "/repo", "snapshots", "--json", "--host", "homeserver"])
+    assert gate._valid_restic_cmd([
+        "-r", "/repo", "forget", "--prune", "--host", "homeserver",
+        "--tag", "homeserver", "--group-by", "host", "--keep-last", "1",
+    ])
+    assert gate._valid_restic_cmd(valid_backup_cmd())
+    assert not gate._valid_restic_cmd(["-r", "/repo", "backup", "--stdin-from-command", "id"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd() + ["--json"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd()[:-1] + ["/source/unknown"])
+    assert not gate._valid_restic_cmd(valid_backup_cmd()[:-1] + ["/photos", "/source/vaultwarden"])
+
+
 def test_creazione_valida_e_aggiunge_l_etichetta_del_filtro():
     g = make_gate()
     out = g.decide("POST", "/v1.44/containers/create?name=restic_job", json.dumps(good_create()).encode())
@@ -354,7 +370,8 @@ def test_reale_job_di_backup_come_fa_il_backend(real):
     c = client.containers.run(IMG_REAL, valid_backup_cmd(), name="restic_job", detach=True,
                               labels={"hs.restic": "1", "hs.kind": "backup"}, environment=env, volumes=vols, cpu_shares=256, use_config_proxy=False)
     c.wait(timeout=30)
-    assert "restic -r /repo backup /source" in client.containers.get("restic_job").logs(tail=20).decode()
+    assert "restic -r /repo backup --host homeserver" in client.containers.get("restic_job").logs(tail=20).decode()
+    assert raw.containers.get("restic_job").attrs["HostConfig"]["NetworkMode"] == "none"
     assert client.containers.list(filters={"label": "hs.restic", "status": "running"}) == []
     client.containers.get("restic_job").remove(force=True)
     # come backup.snapshots (non detach, remove=True)
