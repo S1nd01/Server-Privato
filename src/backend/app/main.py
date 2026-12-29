@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from . import access, accounts, backup, desired, login_history, stats, tailscale
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
-from .services import MODES, NETWORK_PROVIDERS, SERVICES
+from .services import CATEGORY_BY_SERVICE, CATEGORY_INFO, CATEGORIES, MODES, NETWORK_PROVIDERS, SERVICES
 
 
 @asynccontextmanager
@@ -90,6 +90,10 @@ def _service_status(states: dict[str, str], sid: str) -> dict:
         "path": meta.get("path", ""),
         "ts_only": meta.get("ts_only", False),
         "group": meta.get("group", ""),
+        "category": CATEGORY_INFO.get(CATEGORY_BY_SERVICE.get(sid), {
+            "id": "other", "name": "Altri servizi", "description": "Altri servizi del server",
+        }),
+        "links": meta.get("links", []),
         "can_stop": meta.get("allow_stop", True),
         "status": overall,
         "containers": containers,
@@ -162,10 +166,24 @@ def logout(request: Request, response: Response):
 
 @app.get("/api/users")
 def list_users():
-    return {
-        "users": accounts.list_standard(),
-        "services": [{"id": sid, "name": SERVICES[sid]["name"]} for sid in SERVICES if sid in accounts.ASSIGNABLE],
-    }
+    assignable = [
+        {"id": sid, "name": SERVICES[sid]["name"], "category": CATEGORY_BY_SERVICE.get(sid, "other")}
+        for sid in SERVICES if sid in accounts.ASSIGNABLE
+    ]
+    categories = [
+        {
+            "id": category["id"],
+            "name": category["name"],
+            "description": category["description"],
+            "services": [
+                {"id": sid, "name": SERVICES[sid]["name"]}
+                for sid in category["services"] if sid in accounts.ASSIGNABLE
+            ],
+        }
+        for category in CATEGORIES
+        if any(sid in accounts.ASSIGNABLE for sid in category["services"])
+    ]
+    return {"users": accounts.list_standard(), "services": assignable, "categories": categories}
 
 
 @app.post("/api/users", status_code=201)

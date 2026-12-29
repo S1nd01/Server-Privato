@@ -14,7 +14,8 @@ Il vecchio token API è accettato solo fino alla creazione dell’admin, per per
 ## Permessi
 
 - **Admin:** accede a tutte le funzioni del pannello, ai log e alle azioni sui container. Il riavvio opzionale del server richiede di reinserire la password.
-- **Standard:** in **Utenti**, l’admin crea un account e seleziona i servizi da mostrare. Lo standard vede soltanto l’elenco assegnato e i collegamenti per aprire i servizi disponibili. Le API amministrative rispondono `403`. La rimozione dell’account revoca anche le sue sessioni.
+- **Standard:** in **Utenti**, l’admin crea un account e assegna intere categorie oppure singoli servizi. La selezione di una categoria equivale alla selezione di tutti i servizi assegnabili al suo interno; è possibile togliere singoli servizi. Il portale mostra soltanto le categorie e i servizi assegnati. Le API amministrative rispondono `403`. La rimozione dell’account revoca anche le sue sessioni.
+- **Limite di rete da completare:** questa assegnazione protegge il portale e le sue API, ma non sostituisce le ACL Tailscale. Finché i servizi sono pubblicati direttamente dal nodo Tailscale condiviso, un dispositivo autorizzato a raggiungere quel nodo potrebbe tentare l'accesso diretto alle porte. Non considerare l'assegnazione nel portale una barriera di rete; la separazione per identità/categoria richiede ACL Tailscale e un'identità di rete per ciascun perimetro.
 
 Per limitare anche quello che un utente può fare **dentro** Jellyfin, Immich o gli altri servizi, configura lì il suo account e i permessi di sola lettura. I collegamenti del pannello raggiungono applicazioni con accessi separati. Applica le regole di accesso Tailscale se vuoi limitare anche l’accesso diretto alle rispettive porte.
 

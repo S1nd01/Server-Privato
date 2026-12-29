@@ -84,7 +84,14 @@ SERVICES = {
         "containers": ["gluetun", "qbittorrent", "prowlarr", "radarr", "sonarr", "bazarr", "flaresolverr", "recyclarr"],
         "optional": ["gluetun"],
         "scheme": "http",
-        "url_port": None,  # piu' interfacce, nessun link unico: porte in docs/seerr.md e docs/bazarr.md
+        "url_port": None,  # piu' interfacce, nessun link unico
+        "links": [
+            {"name": "qBittorrent", "port": 8080},
+            {"name": "Radarr", "port": 7878},
+            {"name": "Sonarr", "port": 8989},
+            {"name": "Prowlarr", "port": 9696},
+            {"name": "Bazarr", "port": 6767},
+        ],
     },
     # Scambio di file tra i dispositivi di casa (docs/scambio-file.md): condivide solo la cartella data/scambio
     "scambio": {
@@ -194,6 +201,41 @@ SERVICES = {
         "url_port": None,
         "allow_stop": False,
     },
+}
+
+
+# Categorie visibili nel portale. I permessi restano assegnati ai singoli servizi:
+# la selezione di una categoria nell'interfaccia seleziona tutti i servizi assegnabili al suo interno.
+CATEGORIES = [
+    {"id": "download", "name": "Download", "description": "Download e automazione della libreria",
+     "services": ["download"]},
+    {"id": "media", "name": "Multimedia", "description": "Film, serie e intrattenimento",
+     "services": ["jellyfin", "seerr", "plex", "maintainerr"]},
+    {"id": "photos", "name": "Foto", "description": "Backup e gestione delle fotografie",
+     "services": ["immich", "immich-ml"]},
+    {"id": "storage", "name": "Archiviazione", "description": "Scambio e sincronizzazione dei file",
+     "services": ["scambio", "syncthing"]},
+    {"id": "security", "name": "Sicurezza", "description": "Password e protezione della rete",
+     "services": ["vaultwarden", "pihole"]},
+    {"id": "games", "name": "Giochi", "description": "Librerie e gestione dei giochi",
+     "services": ["romm"]},
+    {"id": "admin", "name": "Amministrazione", "description": "Monitoraggio e gestione dell'infrastruttura",
+     "services": ["uptime-kuma", "ntfy", "beszel", "portainer", "tailscale"]},
+    {"id": "utility", "name": "Utility", "description": "Manutenzione e strumenti aggiuntivi",
+     "services": ["manutenzione", "telegram", "compressione", "convertx"]},
+]
+CATEGORY_BY_SERVICE = {
+    sid: category["id"]
+    for category in CATEGORIES
+    for sid in category["services"]
+}
+CATEGORY_INFO = {
+    category["id"]: {
+        "id": category["id"],
+        "name": category["name"],
+        "description": category["description"],
+    }
+    for category in CATEGORIES
 }
 
 

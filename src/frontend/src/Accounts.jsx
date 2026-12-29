@@ -115,16 +115,36 @@ export function AccountPage() {
                   value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
               <fieldset>
-                <legend>Servizi assegnati</legend>
-                <div className="action-row">
-                  {data.services.map(({ id, name }) => (
-                    <label key={id}>
-                      <input type="checkbox" checked={services.includes(id)} onChange={(event) =>
-                        setServices(event.target.checked ? [...services, id] : services.filter((item) => item !== id))} />
-                      {" "}{name}
-                    </label>
-                  ))}
-                </div>
+                <legend>Categorie e servizi autorizzati</legend>
+                <p>Seleziona un'intera categoria oppure assegna soltanto i singoli servizi.</p>
+                {data.categories.map((category) => {
+                  const ids = category.services.map((service) => service.id);
+                  const allSelected = ids.length > 0 && ids.every((id) => services.includes(id));
+                  return (
+                    <fieldset className="page-stack" key={category.id}>
+                      <legend>{category.name}</legend>
+                      {category.description && <small>{category.description}</small>}
+                      <label>
+                        <input type="checkbox" checked={allSelected}
+                          onChange={(event) => setServices(event.target.checked
+                            ? [...new Set([...services, ...ids])]
+                            : services.filter((id) => !ids.includes(id)))} />
+                        {" "}Tutta la categoria
+                      </label>
+                      <div className="action-row">
+                        {category.services.map(({ id, name }) => (
+                          <label key={id}>
+                            <input type="checkbox" checked={services.includes(id)}
+                              onChange={(event) => setServices(event.target.checked
+                                ? [...services, id]
+                                : services.filter((item) => item !== id))} />
+                            {" "}{name}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  );
+                })}
               </fieldset>
               <button className="button primary" disabled={busy}>Crea utente</button>
             </form>
@@ -135,7 +155,15 @@ export function AccountPage() {
               {data.users.map((user) => (
                 <li key={user.username}>
                   <strong>{user.username}</strong>{" · "}
-                  {user.services.map((id) => data.services.find((service) => service.id === id)?.name).join(", ") || "Nessun servizio"}
+                  {data.categories
+                    .map((category) => {
+                      const assigned = category.services.filter((service) => user.services.includes(service.id));
+                      return assigned.length === category.services.length && assigned.length > 0
+                        ? category.name
+                        : assigned.map((service) => service.name).join(", ");
+                    })
+                    .filter(Boolean)
+                    .join(" · ") || "Nessun servizio"}
                   {" "}<button className="text-button" disabled={busy} onClick={() => remove(user.username)}>Rimuovi</button>
                 </li>
               ))}
