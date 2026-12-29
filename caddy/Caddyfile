@@ -1,15 +1,174 @@
-# Reverse proxy HTTPS davanti a Vaultwarden.
-# `tls internal` = certificato firmato dalla CA locale di Caddy (ottimo per LAN/VPN).
-# Per un dominio pubblico con Let's Encrypt: togli `tls internal` e pubblica anche le porte 80/443.
-{$VW_HOST} {
-	tls internal
-	encode zstd gzip
+# Tailscale Serve termina HTTPS e inoltra ogni porta HTTP a questo reverse proxy.
+# Il cookie hs_session viene verificato dal backend per i servizi protetti e poi redatto
+# prima di raggiungere l'applicazione upstream: le app non ricevono il token del portale.
 
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "same-origin"
+:2283 {
+	reverse_proxy immich_server:2283 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
 	}
+}
 
-	reverse_proxy vaultwarden:80
+:8096 {
+	reverse_proxy jellyfin:8096 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8443 {
+	reverse_proxy vaultwarden:80 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8053 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/pihole
+	}
+	reverse_proxy pihole:80 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:5055 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/seerr
+	}
+	reverse_proxy seerr:5055 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:7878 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+	}
+	reverse_proxy radarr:7878 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8989 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+	}
+	reverse_proxy sonarr:8989 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:9696 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+	}
+	reverse_proxy prowlarr:9696 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8080 {
+	reverse_proxy qbittorrent:8080 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:9443 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/portainer
+	}
+	reverse_proxy https://portainer:9443 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:6767 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+	}
+	reverse_proxy bazarr:6767 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:3001 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/uptime-kuma
+	}
+	reverse_proxy uptime-kuma:3001 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:2586 {
+	reverse_proxy ntfy:80 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8888 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/compressione
+	}
+	reverse_proxy unmanic:8888 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8090 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/beszel
+	}
+	reverse_proxy beszel:8090 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:6246 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/maintainerr
+	}
+	reverse_proxy maintainerr:6246 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:3923 {
+	reverse_proxy copyparty:3923 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8384 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/syncthing
+	}
+	reverse_proxy syncthing:8384 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:3000 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/convertx
+	}
+	reverse_proxy convertx:3000 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:32400 {
+	reverse_proxy plex:32400 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
+}
+
+:8085 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/romm
+	}
+	reverse_proxy romm:8080 {
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+	}
 }
