@@ -188,6 +188,8 @@ for sid, meta in SERVICES.items():
               f"caddy/Caddyfile: la porta {p} del servizio '{sid}' non inoltra a uno dei suoi container")
 
 # Ogni listener HTTP deve redigere il cookie di sessione prima e dopo l'upstream.
+        check("header_up X-Forwarded-Proto https" in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non conserva lo schema HTTPS esterno")
         check('header_up Cookie "hs_session=[^;]+" "hs_session=_"' in block.group(1) if block else False,
               f"caddy/Caddyfile: la porta {p} non redige il cookie hs_session in uscita")
         check('header_down Set-Cookie "(?i)^hs_session=.*$" ""' in block.group(1) if block else False,
