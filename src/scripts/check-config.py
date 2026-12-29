@@ -158,7 +158,23 @@ for sid, meta in SERVICES.items():
             check((prof in profiles) if prof else not profiles,
                   f"{sid}/{c}: profili del compose {profiles} non coerenti con compose_profile={prof!r} di services.py")
 
-# ---------------------------------------------------------------- 3. Tailscale serve
+# ---------------------------------------------------------------- 3. Caddy gateway
+begin("caddy")
+check("caddy" in svc, "compose.yaml: manca il servizio Caddy richiesto da tailscale/serve.json")
+if "caddy" in svc:
+    caddy = svc["caddy"]
+    check(caddy.get("container_name") == "hs_caddy", "compose.yaml: Caddy deve avere container_name hs_caddy")
+    required_caddy_networks = {
+        "panel", "photos", "media", "arr", "vault", "tools",
+        "notify", "files", "sync", "convert", "romm",
+    }
+    check(required_caddy_networks <= nets_of("caddy"),
+          f"compose.yaml: Caddy non è collegato a tutte le reti degli upstream: {sorted(required_caddy_networks - nets_of('caddy'))}")
+    check(not (caddy.get("ports") or []), "compose.yaml: Caddy non deve pubblicare porte sull'host")
+    check(not any("/var/run/docker.sock" in str(v) for v in (caddy.get("volumes") or [])),
+          "compose.yaml: Caddy non deve montare il socket Docker")
+
+# ---------------------------------------------------------------- 4. Tailscale serve
 begin("tailscale")
 serve = json.loads((ROOT / "tailscale/serve.json").read_text().replace("${TS_CERT_DOMAIN}", "x.ts.net"))
 port_up: dict[int, str] = {}
