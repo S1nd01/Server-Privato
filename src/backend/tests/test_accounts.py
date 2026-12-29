@@ -86,6 +86,17 @@ def test_autorizzazione_reverse_proxy_per_servizio(setup_accounts):
     assert "Path=/" in response.headers["set-cookie"]
 
     assert standard.get("/api/proxy-auth/download").status_code == 204
+    same_origin = {
+        "X-Forwarded-Method": "POST",
+        "X-Forwarded-Host": "homeserver.example.ts.net:7878",
+        "X-HS-Expected-Port": "7878",
+        "Origin": "https://homeserver.example.ts.net:7878",
+    }
+    assert standard.get("/api/proxy-auth/download", headers=same_origin).status_code == 204
+    cross_port = {**same_origin, "Origin": "https://homeserver.example.ts.net:5055"}
+    assert standard.get("/api/proxy-auth/download", headers=cross_port).status_code == 403
+    missing_origin = {k: v for k, v in same_origin.items() if k != "Origin"}
+    assert standard.get("/api/proxy-auth/download", headers=missing_origin).status_code == 403
     assert standard.get("/api/proxy-auth/seerr").status_code == 403
     assert standard.get("/api/proxy-auth/portainer").status_code == 403
     assert standard.get("/api/proxy-auth/servizio-inesistente").status_code == 404
