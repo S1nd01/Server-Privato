@@ -182,8 +182,8 @@ for sid, meta in SERVICES.items():
     check(p in port_up, f"services.py: '{sid}' dichiara la porta {p} che serve.json non pubblica")
     if p in port_up:
         check(port_up[p] == "hs_caddy", f"services.py: '{sid}' porta {p} deve passare da hs_caddy, non da '{port_up[p]}'")
-        block = re.search(rf"(?ms)^:{p}\\s*\\{{(.*?)^\\}}", caddyfile)
-        upstream = re.search(r"(?m)^\\s*reverse_proxy\\s+(?:https://)?([^:/\\s]+)", block.group(1)) if block else None
+        block = re.search(rf"(?ms)^:{p}\s*\{{(.*?)^\}}", caddyfile)
+        upstream = re.search(r"(?m)^\s*reverse_proxy\s+(?:https://)?([^:/\s]+)", block.group(1)) if block else None
         check(upstream is not None and upstream.group(1) in meta["containers"],
               f"caddy/Caddyfile: la porta {p} del servizio '{sid}' non inoltra a uno dei suoi container")
 
