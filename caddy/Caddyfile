@@ -26,7 +26,7 @@
 :8053 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/pihole
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 8053
 	}
 	reverse_proxy pihole:80 {
@@ -38,7 +38,7 @@
 :5055 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/seerr
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 5055
 	}
 	reverse_proxy seerr:5055 {
@@ -50,7 +50,7 @@
 :7878 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/download
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 7878
 	}
 	reverse_proxy radarr:7878 {
@@ -62,6 +62,8 @@
 :8989 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8989
 	}
 	reverse_proxy sonarr:8989 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
@@ -72,6 +74,8 @@
 :9696 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 9696
 	}
 	reverse_proxy prowlarr:9696 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
@@ -89,7 +93,7 @@
 :9443 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/portainer
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 9443
 	}
 	reverse_proxy https://portainer:9443 {
@@ -104,6 +108,8 @@
 :6767 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 6767
 	}
 	reverse_proxy bazarr:6767 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
@@ -114,7 +120,7 @@
 :3001 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/uptime-kuma
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 3001
 	}
 	reverse_proxy uptime-kuma:3001 {
@@ -133,7 +139,7 @@
 :8888 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/compressione
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 8888
 	}
 	reverse_proxy unmanic:8888 {
@@ -145,7 +151,7 @@
 :8090 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/beszel
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 8090
 	}
 	reverse_proxy beszel:8090 {
@@ -157,7 +163,7 @@
 :6246 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/maintainerr
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 6246
 	}
 	reverse_proxy maintainerr:6246 {
@@ -176,7 +182,7 @@
 :8384 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/syncthing
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 8384
 	}
 	reverse_proxy syncthing:8384 {
@@ -188,7 +194,7 @@
 :3000 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/convertx
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 3000
 	}
 	reverse_proxy convertx:3000 {
@@ -207,7 +213,7 @@
 :8085 {
 	forward_auth backend:8000 {
 		uri /api/proxy-auth/romm
-		header_up X-Forwarded-Host {http.request.host}
+		header_up X-Forwarded-Host {http.request.hostport}
 		header_up X-HS-Expected-Port 8085
 	}
 	reverse_proxy romm:8080 {
