@@ -72,6 +72,28 @@ def test_account_e_isolamento_dei_ruoli(setup_accounts):
     assert standard.get("/api/services").status_code == 401
 
 
+
+def test_autorizzazione_reverse_proxy_per_servizio(setup_accounts):
+    admin = TestClient(main.app, base_url="https://localhost")
+    standard = TestClient(main.app, base_url="https://localhost")
+    anonymous = TestClient(main.app, base_url="https://localhost")
+
+    assert anonymous.get("/api/proxy-auth/download").status_code == 401
+    assert login(admin, "admin", ADMIN_PASSWORD).status_code == 200
+    accounts.save_user("utente", STANDARD_PASSWORD, services=["download"])
+    response = login(standard, "utente", STANDARD_PASSWORD)
+    assert response.status_code == 200
+    assert "Path=/" in response.headers["set-cookie"]
+
+    assert standard.get("/api/proxy-auth/download").status_code == 204
+    assert standard.get("/api/proxy-auth/seerr").status_code == 403
+    assert standard.get("/api/proxy-auth/portainer").status_code == 403
+    assert standard.get("/api/proxy-auth/servizio-inesistente").status_code == 404
+
+    # L'amministratore conserva l'accesso a tutti i servizi, anche quelli non assegnabili agli account standard.
+    assert admin.get("/api/proxy-auth/portainer").status_code == 204
+
+
 def test_conferma_riavvio_e_revoca_sessione(setup_accounts, tmp_path, monkeypatch):
     request = tmp_path / "reboot.request"
     monkeypatch.setenv("PANEL_HOST_REBOOT", "1")
