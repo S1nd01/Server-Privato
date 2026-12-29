@@ -122,3 +122,9 @@ def require_access(request: Request):
 def require_admin(request: Request):
     if not getattr(request.state, "user", None) or request.state.user["role"] != "admin":
         raise HTTPException(403, "Operazione riservata all’amministratore")
+
+
+def check_password(request, username, password):
+    if _too_many_failures("password:" + _client_key(request), time.monotonic()):
+        raise HTTPException(429, "Troppi tentativi. Attendi un minuto.", headers={"Retry-After": "60"})
+    return accounts.verify_password(username, password)

@@ -5,7 +5,7 @@ import pytest
 from docker.errors import APIError, NotFound
 from fastapi.testclient import TestClient
 
-from app import main
+from app import host_routes, main
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def test_azione_sul_singolo_container(action_api, monkeypatch):
 def test_richiesta_riavvio_facoltativa_e_unica(action_api, monkeypatch, tmp_path):
     api, _, _ = action_api
     request = tmp_path / "reboot.request"
-    monkeypatch.setattr(main, "_REBOOT_REQUEST", request)
+    monkeypatch.setattr(host_routes, "_REBOOT_REQUEST", request)
     monkeypatch.delenv("PANEL_HOST_REBOOT", raising=False)
     assert api.post("/api/host/reboot").status_code == 409
     assert not request.exists()

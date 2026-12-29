@@ -14,6 +14,9 @@ import Login from "./Login.jsx";
 import { AccessPage, NetworkPage } from "./Network.jsx";
 import { ResourcesPage, ServiceDetail, ServicesPage } from "./Services.jsx";
 import Welcome from "./Welcome.jsx";
+import { useDashboardData } from "./hooks/useDashboardData.js";
+import { useDashboardActions } from "./hooks/useDashboardActions.js";
+import { useInstallPrompt } from "./hooks/useInstallPrompt.js";
 
 const NAV = [
   { id: "users", label: "Utenti" },
@@ -66,101 +69,19 @@ function DashboardApp() {
   const admin = user?.role === "admin";
   const [checking, setChecking] = useState(true);
   const [authMessage, setAuthMessage] = useState("");
-  const [services, setServices] = useState([]);
-  const [stats, setStats] = useState(null);
-  const [modes, setModes] = useState([]);
-  const [backup, setBackup] = useState(null);
-  const [snapshots, setSnapshots] = useState(null);
-  const [logs, setLogs] = useState("");
-  const [network, setNetwork] = useState(null);
-  const [access, setAccess] = useState(null);
-  const [busyServices, setBusyServices] = useState(() => new Set());
-  const [busyMode, setBusyMode] = useState(false);
-  const refreshPending = useRef(false);
-  const snapshotKey = useRef(null);
-  const [busyJob, setBusyJob] = useState(false);
   const [toast, setToast] = useState("");
-  const [lastUpdatedByPage, setLastUpdatedByPage] = useState({});
-  const lastUpdated = lastUpdatedByPage[page];
-  const [installPrompt, setInstallPrompt] = useState(null);
-  const [refreshError, setRefreshError] = useState("");
-
   const notify = useCallback((message) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 3500);
   }, []);
 
-  const loadServices = useCallback(async () => {
-    const result = await api("/services");
-    setServices(result);
-    return result;
-  }, []);
-  const loadStats = useCallback(async () => {
-    const result = await api("/stats");
-    setStats(result);
-  }, []);
-  const loadBackup = useCallback(async () => {
-    const result = await api("/backup/status");
-    setBackup(result);
-    if (
-      page === "backup" &&
-      result.initialized &&
-      result.job?.result !== "running"
-    ) {
-      const key = JSON.stringify([
-        result.repo,
-        result.last_backup_at,
-        result.job?.finished_at,
-      ]);
-      if (snapshotKey.current !== key) {
-        setSnapshots(await api("/backup/snapshots"));
-        snapshotKey.current = key;
-      }
-    } else {
-      setSnapshots(null);
-      snapshotKey.current = null;
-    }
-    if (page === "backup" && result.job) {
-      const jobLogs = await api("/backup/jobs/current/logs?tail=60");
-      setLogs(jobLogs.logs || "");
-    } else setLogs("");
-  }, [page]);
-  const loadNetwork = useCallback(async () => {
-    const result = await api("/tailscale/status");
-    setNetwork(result);
-  }, []);
-  const loadAccess = useCallback(async () => {
-    const result = await api("/access");
-    setAccess(result);
-  }, []);
-
-  const refresh = useCallback(
-    async (full = false) => {
-      if (refreshPending.current) return;
-      refreshPending.current = true;
-      try {
-        const jobs = [loadServices()];
-        if (full) jobs.push(loadStats());
-        if (page === "backup" || full) jobs.push(loadBackup());
-        if (page === "network" || full) jobs.push(loadNetwork());
-        if (page === "access" || full) jobs.push(loadAccess());
-        const results = await Promise.allSettled(jobs);
-        const failed = results.find((result) => result.status === "rejected");
-        setRefreshError(
-          failed ? failed.reason?.message || "Aggiornamento parziale" : "",
-        );
-        if (!failed) {
-          const updatedAt = new Date();
-          setLastUpdatedByPage((previous) => ({ ...previous, [page]: updatedAt }));
-        }
-      } catch (error) {
-        setRefreshError(error.message || "Aggiornamento non riuscito");
-      } finally {
-        refreshPending.current = false;
-      }
-    },
-    [page, loadServices, loadStats, loadBackup, loadNetwork, loadAccess],
-  );
+  const {
+    services, setServices, stats, modes, backup, snapshots, logs, network, access,
+    lastUpdated, refreshError, loadServices, loadStats, loadBackup, refresh,
+  } = useDashboardData(page, admin);
+  const { busyServices, busyMode, busyJob, serviceAction, applyMode, startJob } =
+    useDashboardActions({ loadServices, loadStats, loadBackup, setServices, notify });
+  const installPrompt = useInstallPrompt();
 
   useEffect(() => {
     let alive = true;
@@ -190,120 +111,7 @@ function DashboardApp() {
     };
     window.addEventListener("hs:auth-lost", onLost);
     return () => window.removeEventListener("hs:auth-lost", onLost);
-  }, [authenticated]);
-
-  useEffect(() => {
-    if (!admin) return;
-    let alive = true;
-    const run = async (full) => {
-      if (document.hidden || !alive) return;
-      try {
-        await refresh(full);
-      } catch (error) {
-        if (alive) setRefreshError(error.message || "Errore di aggiornamento");
-      }
-    };
-    run(true);
-    const timer = window.setInterval(() => run(false), 5000);
-    const statsTimer = window.setInterval(() => {
-      if (!document.hidden)
-        loadStats().catch((error) => setRefreshError(error.message));
-    }, 15000);
-    const onVisible = () => {
-      if (!document.hidden) run(true);
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-      window.clearInterval(statsTimer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [admin, refresh, loadStats]);
-
-  useEffect(() => {
-    if ("serviceWorker" in navigator && window.isSecureContext) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-  }, []);
-
-  useEffect(() => {
-    const handler = (e) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-    };
-    const installed = () => setInstallPrompt(null);
-    window.addEventListener("beforeinstallprompt", handler);
-    window.addEventListener("appinstalled", installed);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", handler);
-      window.removeEventListener("appinstalled", installed);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!admin) return;
-    api("/modes")
-      .then(setModes)
-      .catch(() => setModes([]));
-  }, [admin]);
-
-  async function serviceAction(service, action) {
-    if (busyServices.has(service.id)) return;
-    if (action === "stop" && !window.confirm("Arrestare " + service.name + "?"))
-      return;
-    setBusyServices((prev) => new Set(prev).add(service.id));
-    try {
-      await api("/services/" + service.id + "/" + action, { method: "POST" });
-      notify(service.name + ": operazione completata");
-      await Promise.all([loadServices(), loadStats()]);
-    } catch (error) {
-      notify(error.message);
-    } finally {
-      setBusyServices((prev) => {
-        const next = new Set(prev);
-        next.delete(service.id);
-        return next;
-      });
-    }
-  }
-
-  async function applyMode(mode) {
-    if (
-      busyMode ||
-      !window.confirm("Applicare la modalità «" + mode.name + "»?")
-    )
-      return;
-    setBusyMode(true);
-    try {
-      const result = await api("/modes/" + mode.id + "/apply", {
-        method: "POST",
-      });
-      setServices(result.services || []);
-      notify("Modalità " + mode.name + " applicata");
-    } catch (error) {
-      notify(error.message);
-    } finally {
-      setBusyMode(false);
-    }
-  }
-
-  async function startJob(kind) {
-    if (busyJob) return;
-    setBusyJob(true);
-    try {
-      const result = await api("/backup/jobs", {
-        method: "POST",
-        json: { kind },
-      });
-      notify(result.warnings?.join(" · ") || "Operazione backup avviata");
-      await loadBackup();
-    } catch (error) {
-      notify(error.message);
-    } finally {
-      setBusyJob(false);
-    }
-  }
+  }, [authenticated, setServices]);
 
   function openService(id) {
     gridScroll.current = window.scrollY;
