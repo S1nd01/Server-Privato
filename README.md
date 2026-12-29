@@ -43,18 +43,17 @@ Pensato per un **Raspberry Pi** (8 GB di RAM consigliati) con un SSD esterno; fu
 
 ## Come è fatto
 
-Tutto passa da **Tailscale Serve**, l'unico reverse proxy del progetto: espone ogni servizio in HTTPS con un certificato valido, solo ai dispositivi del tuo account.
+L'accesso remoto passa da **Tailscale Serve**, che termina HTTPS con un certificato valido. Il pannello viene servito da nginx; le porte HTTP applicative passano da **Caddy**, reverse proxy centrale che applica i permessi del portale ai servizi compatibili prima di raggiungere gli upstream.
 
 ```mermaid
 flowchart LR
     tel["Telefono / PC<br/>con Tailscale"] -->|HTTPS| ts["Tailscale Serve<br/>unico proxy"]
     ts --> pan["Pannello<br/>nginx + FastAPI"]
-    ts --> foto["Immich"]
-    ts --> media["Jellyfin · Seerr"]
-    ts --> arr["Radarr · Sonarr · Prowlarr<br/>qBittorrent · Bazarr"]
-    ts --> vw["Vaultwarden"]
-    ts --> ctl["Uptime Kuma · ntfy · Beszel<br/>Portainer · Pi-hole · Maintainerr"]
-    pan -->|"solo richieste ammesse"| gate["docker-gate<br/>filtro"] --> dk[("Docker")]
+    ts -->|HTTPS| caddy["Caddy<br/>proxy e autorizzazione"]
+    caddy --> foto["Immich · Jellyfin · Vaultwarden<br/>Plex · qBittorrent · ntfy · Copyparty<br/>autenticazione nativa"]
+    caddy --> prot["Pi-hole · Seerr · Radarr · Sonarr<br/>Prowlarr · Bazarr · Portainer<br/>Kuma · Beszel · Maintainerr<br/>Syncthing GUI · ConvertX · RomM<br/>grant del portale"]
+    pan -->|"sessione e permessi"| caddy
+    pan -->|"gestione controllata"| gate["docker-gate<br/>filtro"] --> dk[("Docker")]
 ```
 
 Il flusso dei contenuti multimediali:
