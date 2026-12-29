@@ -6,7 +6,7 @@ name: homeserver
 # rete di casa senza Tailscale). Se LAN_BIND_ADDR manca vale ancora BIND_ADDR (compatibilita'), ma ora tocca solo quei due.
 #
 # Reti: ogni gruppo di servizi sta in una rete propria e vede solo i suoi vicini (elenco e motivi in docs/reti.md).
-# Tailscale (pubblica) e Uptime Kuma (controlla) sono gli unici a entrare in piu' reti.
+# Tailscale (pubblica), Caddy (proxy applicativo) e Uptime Kuma (controlla) entrano in piu' reti con ruoli distinti.
 # Socket Docker: lo montano per intero solo Portainer (su richiesta) e Beszel agent (eccezione spiegata sul servizio), oltre ai tre
 # filtri. Il backend passa da docker-gate (filtro che guarda anche il corpo delle richieste); Diun e Autoheal da due proxy a
 # permessi minimi (docker-proxy-ro, docker-proxy-rw).
@@ -165,7 +165,7 @@ services:
     volumes:
       - ${DATA_DIR}/tailscale:/var/lib/tailscale
       - ./tailscale/serve.json:/config/serve.json:ro
-    # Entra in tutte le reti dei servizi che pubblica (ogni upstream di serve.json deve stare in una di queste).
+    # Entra nelle reti degli upstream TCP/HTTP che pubblica direttamente o tramite Caddy.
     networks:
       - panel
       - photos
