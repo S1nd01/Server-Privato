@@ -145,7 +145,7 @@ vpn_names = {(s.get("container_name") or n) for n, s in (cfg_vpn or {"services":
 check(not (catalog - compose_names - optional), f"services.py cita container che non esistono nel compose: {sorted(catalog - compose_names - optional)}")
 check(optional <= vpn_names, f"services.py dichiara opzionali dei container che nemmeno compose.vpn.yml crea: {sorted(optional - vpn_names)}")
 check(optional <= set(literal("src/backend/app/services.py", "NETWORK_PROVIDERS")), "i container opzionali con rete condivisa devono stare in NETWORK_PROVIDERS (services.py): il pannello li avvia per primi")
-extra = compose_names - catalog - {"hs_frontend", "hs_backend", "restic", "rclone", "docker-gate"}
+extra = compose_names - catalog - {"hs_frontend", "hs_backend", "hs_caddy", "restic", "rclone", "docker-gate"}
 check(not extra, f"container del compose che nessun gruppo del pannello gestisce: {sorted(extra)}")
 for mid, mode in MODES.items():
     for sid in mode["services"]:
@@ -158,7 +158,23 @@ for sid, meta in SERVICES.items():
             check((prof in profiles) if prof else not profiles,
                   f"{sid}/{c}: profili del compose {profiles} non coerenti con compose_profile={prof!r} di services.py")
 
-# ---------------------------------------------------------------- 3. Tailscale serve
+# ---------------------------------------------------------------- 3. Caddy gateway
+begin("caddy")
+check("caddy" in svc, "compose.yaml: manca il servizio Caddy richiesto da tailscale/serve.json")
+if "caddy" in svc:
+    caddy = svc["caddy"]
+    check(caddy.get("container_name") == "hs_caddy", "compose.yaml: Caddy deve avere container_name hs_caddy")
+    required_caddy_networks = {
+        "panel", "photos", "media", "arr", "vault", "tools",
+        "notify", "files", "sync", "convert", "romm",
+    }
+    check(required_caddy_networks <= nets_of("caddy"),
+          f"compose.yaml: Caddy non è collegato a tutte le reti degli upstream: {sorted(required_caddy_networks - nets_of('caddy'))}")
+    check(not (caddy.get("ports") or []), "compose.yaml: Caddy non deve pubblicare porte sull'host")
+    check(not any("/var/run/docker.sock" in str(v) for v in (caddy.get("volumes") or [])),
+          "compose.yaml: Caddy non deve montare il socket Docker")
+
+# ---------------------------------------------------------------- 4. Tailscale serve
 begin("tailscale")
 serve = json.loads((ROOT / "tailscale/serve.json").read_text().replace("${TS_CERT_DOMAIN}", "x.ts.net"))
 port_up: dict[int, str] = {}
@@ -174,13 +190,43 @@ for port, h in serve["TCP"].items():
         up = h["TCPForward"].rsplit(":", 1)[0]
         check(key(up) is not None and shares("tailscale", up) is True, f"serve.json: l'inoltro TCP della porta {port} punta a '{up}', che tailscale non raggiunge")
         check(not any(str(pp.get("target")) == port and pp.get("host_ip") for pp in (svc.get(key(up) or "", {}).get("ports") or [])), f"serve.json: la porta {port} di '{up}' non deve essere anche pubblicata sul computer (si passa solo da Tailscale)")
+caddyfile = (ROOT / "caddy/Caddyfile").read_text()
 for sid, meta in SERVICES.items():
     p = meta.get("url_port")
     if p is None:
         continue
     check(p in port_up, f"services.py: '{sid}' dichiara la porta {p} che serve.json non pubblica")
     if p in port_up:
-        check(port_up[p] in meta["containers"], f"services.py: '{sid}' porta {p} punta a '{port_up[p]}', che non e' uno dei suoi container")
+        check(port_up[p] == "caddy", f"services.py: '{sid}' porta {p} deve passare da caddy, non da '{port_up[p]}'")
+        block = re.search(rf"(?ms)^:{p}\s*\{{(.*?)^\}}", caddyfile)
+        upstream = re.search(r"(?m)^\s*reverse_proxy\s+(?:https://)?([^:/\s]+)", block.group(1)) if block else None
+        check(upstream is not None and upstream.group(1) in meta["containers"],
+              f"caddy/Caddyfile: la porta {p} del servizio '{sid}' non inoltra a uno dei suoi container")
+
+# Ogni listener HTTP deve redigere il cookie di sessione prima e dopo l'upstream.
+        check("header_up X-Forwarded-Proto https" in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non conserva lo schema HTTPS esterno")
+        check('header_up Cookie "hs_session=[^;]+" "hs_session=_"' in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non redige il cookie hs_session in uscita")
+        check('header_down Set-Cookie "(?i)^hs_session=.*$" ""' in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non impedisce all'upstream di impostare hs_session")
+
+
+# Le interfacce web non native devono avere forward_auth e un Origin vincolato alla porta di destinazione.
+begin("proxy auth")
+AUTH_PORTS = {
+    8053: "pihole", 5055: "seerr", 7878: "download", 8989: "download",
+    9696: "download", 9443: "portainer", 6767: "download", 3001: "uptime-kuma",
+    8888: "compressione", 8090: "beszel", 6246: "maintainerr",
+    8384: "syncthing", 3000: "convertx", 8085: "romm",
+}
+for port, sid in AUTH_PORTS.items():
+    block_match = re.search(rf"(?ms)^:{port}\s*\{{(.*?)^\}}", caddyfile)
+    body = block_match.group(1) if block_match else ""
+    check(bool(body), f"caddy/Caddyfile: manca il listener protetto sulla porta {port}")
+    check(f"forward_auth backend:8000" in body, f"caddy/Caddyfile: la porta {port} non verifica la sessione")
+    check(f"uri /api/proxy-auth/{sid}" in body, f"caddy/Caddyfile: la porta {port} usa il grant errato")
+    check(f"header_up X-HS-Expected-Port {port}" in body, f"caddy/Caddyfile: la porta {port} non vincola l'Origin alla propria porta")
 
 # ---------------------------------------------------------------- 4. monitor di Uptime Kuma
 begin("kuma")
@@ -210,9 +256,9 @@ for a, b in needs:
 for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
-for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
-                     ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
+for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma", "caddy"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
+                     ("copyparty", {"tailscale", "caddy"}), ("syncthing", {"tailscale", "caddy"}), ("convertx", {"tailscale", "caddy"}), ("rclone", set()),
+                     ("romm", {"tailscale", "romm-db", "caddy"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
     got = {n for n in svc if n != k and nets_of(n) & nets_of(k)}
