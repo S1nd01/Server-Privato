@@ -1,9 +1,6 @@
-# Tailscale (accesso da telefono e PC, unico proxy)
+# Tailscale e Caddy (accesso privato da telefono e PC)
 
-Sostituisce WireGuard e Caddy: e' l'unico reverse proxy del progetto (il container `frontend` con nginx serve solo i file del
-pannello). Crea una rete privata tra i tuoi dispositivi **senza aprire porte sul router**, senza DDNS e
-funziona anche se il provider usa il CGNAT. In più dà un indirizzo HTTPS con certificato valido, indispensabile per
-installare il pannello come app sul telefono.
+Tailscale crea una rete privata tra i dispositivi **senza aprire porte sul router**, senza DDNS e funziona anche con CGNAT. Tailscale Serve termina HTTPS con il certificato `.ts.net`; le porte HTTP dei servizi vengono inoltrate al reverse proxy Caddy. Caddy applica i permessi degli account del portale prima di raggiungere i servizi che supportano questo controllo. Il pannello principale resta servito da nginx sulla porta 443. La porta TCP 22000 di Syncthing resta un inoltro TCP diretto, perché non è traffico HTTP.
 
 ## Preparazione (una volta sola)
 
@@ -51,10 +48,7 @@ L'elenco è nel file `tailscale/serve.json`: per pubblicare un nuovo servizio ag
 (`"Proxy": "http://<nome-container>:<porta>"`), poi `docker compose up -d tailscale`. Un servizio che parla gia' HTTPS con
 certificato autofirmato (Portainer) usa `https+insecure://`.
 
-**Autenticazione dei servizi**: le richieste che passano da Tailscale arrivano agli altri container dalla rete Docker, quindi
-Radarr, Sonarr e Prowlarr le vedono come "indirizzi locali" (Bazarr non ha nessuna autenticazione di serie: vedi `bazarr.md`; Unmanic non ne ha affatto: vedi `compressione.md`). Se la loro autenticazione e' su *Disattivata per indirizzi locali*
-(l'impostazione predefinita) chiunque sia nella tua tailnet entra senza password. Imposta *Autenticazione: Obbligatoria*
-in ciascuno (Impostazioni, Generale, Sicurezza).
+**Autorizzazione centralizzata:** le porte HTTP passano da Caddy, che verifica la sessione del portale e il grant del servizio tramite il backend prima di inoltrare le richieste protette. Immich, Jellyfin, Vaultwarden, Plex, qBittorrent, ntfy e Copyparty mantengono invece l’autenticazione nativa per non interrompere app mobili, client API e WebDAV. Per questi servizi il permesso del portale non è un controllo aggiuntivo: usa gli account e i token dell’applicazione. Il valore del cookie `hs_session` viene redatto da Caddy prima dell’inoltro all’upstream.
 
 ## Da sapere
 
