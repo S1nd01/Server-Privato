@@ -89,6 +89,9 @@ def require_access(request: Request):
     method = request.method
     if path == "/api/health":
         return
+    # Endpoint interno usato da Caddy: la verifica della sessione e dei grant avviene nel relativo handler.
+    if method == "GET" and path.startswith("/api/proxy-auth/"):
+        return
     if path == "/api/session/login" and method == "POST":
         check_browser_write(request)
         return
