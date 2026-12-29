@@ -181,7 +181,7 @@ for sid, meta in SERVICES.items():
         continue
     check(p in port_up, f"services.py: '{sid}' dichiara la porta {p} che serve.json non pubblica")
     if p in port_up:
-        check(port_up[p] == "hs_caddy", f"services.py: '{sid}' porta {p} deve passare da hs_caddy, non da '{port_up[p]}'")
+        check(port_up[p] == "caddy", f"services.py: '{sid}' porta {p} deve passare da caddy, non da '{port_up[p]}'")
         block = re.search(rf"(?ms)^:{p}\s*\{{(.*?)^\}}", caddyfile)
         upstream = re.search(r"(?m)^\s*reverse_proxy\s+(?:https://)?([^:/\s]+)", block.group(1)) if block else None
         check(upstream is not None and upstream.group(1) in meta["containers"],
@@ -215,9 +215,9 @@ for a, b in needs:
 for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
-for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma", "hs_caddy"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale", "hs_caddy"}), ("syncthing", {"tailscale", "hs_caddy"}), ("convertx", {"tailscale", "hs_caddy"}), ("rclone", set()),
-                     ("romm", {"tailscale", "romm-db", "hs_caddy"}), ("romm-db", {"romm"}),
+for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma", "caddy"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
+                     ("copyparty", {"tailscale", "caddy"}), ("syncthing", {"tailscale", "caddy"}), ("convertx", {"tailscale", "caddy"}), ("rclone", set()),
+                     ("romm", {"tailscale", "romm-db", "caddy"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
     got = {n for n in svc if n != k and nets_of(n) & nets_of(k)}
