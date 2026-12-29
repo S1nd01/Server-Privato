@@ -337,56 +337,38 @@ export function ServicesPage({
   busyMode,
   onDetails,
 }) {
-  const groups = [
-    {
-      title: "Servizi",
-      rows: services.filter((service) => service.group !== "utility"),
-    },
-    {
-      title: "Utility",
-      rows: services.filter((service) => service.group === "utility"),
-    },
-  ];
+  const groups = [...services.reduce((result, service) => {
+    const category = service.category || { id: "other", name: "Altri servizi" };
+    if (!result.has(category.id)) result.set(category.id, { category, rows: [] });
+    result.get(category.id).rows.push(service);
+    return result;
+  }, new Map()).values()];
+
   return (
     <div className="page-stack">
       {modes.length > 0 && (
-        <div
-          className="mode-list service-modes"
-          aria-label="Modalità operative"
-        >
+        <div className="mode-list service-modes" aria-label="Modalità operative">
           {modes.map((mode) => (
-            <button
-              className="button subtle"
-              key={mode.id}
-              disabled={busyMode}
-              title={mode.description}
-              onClick={() => onMode(mode)}
-            >
+            <button className="button subtle" key={mode.id} disabled={busyMode}
+              title={mode.description} onClick={() => onMode(mode)}>
               {mode.name}
             </button>
           ))}
         </div>
       )}
       {!services.length && <Empty>In attesa dell’elenco dei servizi…</Empty>}
-      {groups.map(
-        ({ title, rows }) =>
-          rows.length > 0 && (
-            <section className="service-section" aria-label={title} key={title}>
-              {title === "Utility" && <h2>{title}</h2>}
-              <div className="service-grid">
-                {rows.map((service) => (
-                  <ServiceCard
-                    key={service.id}
-                    service={service}
-                    busy={busyServices.has(service.id)}
-                    onAction={onAction}
-                    onDetails={onDetails}
-                  />
-                ))}
-              </div>
-            </section>
-          ),
-      )}
+      {groups.map(({ category, rows }) => (
+        <section className="service-section" aria-label={category.name} key={category.id}>
+          <h2>{category.name}</h2>
+          {category.description && <p>{category.description}</p>}
+          <div className="service-grid">
+            {rows.map((service) => (
+              <ServiceCard key={service.id} service={service}
+                busy={busyServices.has(service.id)} onAction={onAction} onDetails={onDetails} />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
