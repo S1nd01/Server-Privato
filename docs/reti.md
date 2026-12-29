@@ -22,15 +22,16 @@ Caddy è il proxy applicativo fidato e, per raggiungere gli upstream, è collega
 Beszel agent usa la rete dell'host e non sta in nessuna di queste.
 
 Cosa **non** si vede più, per esempio: qBittorrent, Prowlarr, FlareSolverr, Bazarr e Recyclarr non raggiungono Jellyfin, Vaultwarden, Immich, Pi-hole, il pannello né i proxy
-del socket. Postgres e Redis di Immich li raggiunge solo il server di Immich. Vaultwarden lo raggiungono solo Tailscale e Uptime Kuma.
+del socket. Postgres e Redis di Immich li raggiunge solo il server di Immich. Vaultwarden lo raggiungono Tailscale, Caddy e Uptime Kuma.
 
 ## Aggiungere un servizio
 
 1. Scegli la rete del gruppo a cui appartiene, o creane una nuova in fondo a `compose.yaml` (con una subnet fissa libera in `10.89.x.0/27`).
 2. Dichiara `networks:` sul servizio: senza, finisce in una rete `default` che non deve più esistere.
-3. Se va pubblicato da Tailscale (`tailscale/serve.json`), aggiungi quella rete anche al servizio `tailscale`.
-4. Se Uptime Kuma deve controllarlo, aggiungila anche a `uptime-kuma`.
-5. Se deve scrivere su ntfy (notifiche, per esempio un bot Telegram), mettilo in `notify`.
+3. Se va pubblicato da Tailscale, collega il servizio alla rete di Caddy e aggiungi il listener in `caddy/Caddyfile`.
+4. Aggiungi la porta in `tailscale/serve.json`, puntando a `http://caddy:<porta>`, e la stessa porta nella sezione `TCP`.
+5. Se Uptime Kuma deve controllarlo, aggiungi la sua rete anche a `uptime-kuma`.
+6. Se deve scrivere su ntfy (notifiche, per esempio un bot Telegram), mettilo in `notify`.
 
 Una porta su `127.0.0.1` non basta per essere raggiunti da un altro container: i container parlano tra loro per nome sulle reti condivise, non dalle porte pubblicate.
 
@@ -46,9 +47,7 @@ Una porta su `127.0.0.1` non basta per essere raggiunti da un altro container: i
 python3 src/scripts/check-config.py
 ```
 
-Legge il compose risolto (senza avviare nulla) e verifica che reti, porte, backup, catalogo del pannello e `tailscale/serve.json` non divergano: ogni servizio pubblicato da Tailscale
-raggiungibile, i monitor di Uptime Kuma raggiungibili, i download separati da Vaultwarden e Jellyfin, nessuna porta fuori da `127.0.0.1` oltre a Jellyfin, Seerr e Pi-hole, solo i container previsti
-con il socket Docker, le cartelle di `sync-env.sh`, `stats.py` e `backup.py` allineate. Lanciarlo dopo ogni modifica al compose evita proprio gli errori che questa documentazione descrive.
+Legge il compose risolto e verifica che reti, porte, backup, catalogo del pannello, Caddy e `tailscale/serve.json` non divergano: ogni upstream è raggiungibile, i monitor di Uptime Kuma funzionano, i download restano separati dai servizi sensibili, le porte host rispettano i vincoli di esposizione e solo i container previsti montano il socket Docker. Lanciarlo dopo ogni modifica al compose evita proprio gli errori che questa documentazione descrive.
 
 ## Indirizzi
 
