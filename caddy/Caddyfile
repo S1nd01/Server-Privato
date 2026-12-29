@@ -1,15 +1,244 @@
-# Reverse proxy HTTPS davanti a Vaultwarden.
-# `tls internal` = certificato firmato dalla CA locale di Caddy (ottimo per LAN/VPN).
-# Per un dominio pubblico con Let's Encrypt: togli `tls internal` e pubblica anche le porte 80/443.
-{$VW_HOST} {
-	tls internal
-	encode zstd gzip
+# Tailscale Serve termina HTTPS e inoltra ogni porta HTTP a questo reverse proxy.
+# Il cookie hs_session viene verificato dal backend per i servizi protetti e poi redatto
+# prima di raggiungere l'applicazione upstream: le app non ricevono il token del portale.
 
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "same-origin"
+:2283 {
+	reverse_proxy immich_server:2283 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
+}
 
-	reverse_proxy vaultwarden:80
+:8096 {
+	reverse_proxy jellyfin:8096 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8443 {
+	reverse_proxy vaultwarden:80 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8053 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/pihole
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8053
+	}
+	reverse_proxy pihole:80 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:5055 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/seerr
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 5055
+	}
+	reverse_proxy seerr:5055 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:7878 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 7878
+	}
+	reverse_proxy radarr:7878 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8989 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8989
+	}
+	reverse_proxy sonarr:8989 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:9696 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 9696
+	}
+	reverse_proxy prowlarr:9696 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8080 {
+	reverse_proxy qbittorrent:8080 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:9443 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/portainer
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 9443
+	}
+	reverse_proxy https://portainer:9443 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:6767 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/download
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 6767
+	}
+	reverse_proxy bazarr:6767 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:3001 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/uptime-kuma
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 3001
+	}
+	reverse_proxy uptime-kuma:3001 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:2586 {
+	reverse_proxy ntfy:80 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8888 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/compressione
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8888
+	}
+	reverse_proxy unmanic:8888 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8090 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/beszel
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8090
+	}
+	reverse_proxy beszel:8090 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:6246 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/maintainerr
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 6246
+	}
+	reverse_proxy maintainerr:6246 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:3923 {
+	reverse_proxy copyparty:3923 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8384 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/syncthing
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8384
+	}
+	reverse_proxy syncthing:8384 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:3000 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/convertx
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 3000
+	}
+	reverse_proxy convertx:3000 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:32400 {
+	reverse_proxy plex:32400 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
+}
+
+:8085 {
+	forward_auth backend:8000 {
+		uri /api/proxy-auth/romm
+		header_up X-Forwarded-Host {http.request.hostport}
+		header_up X-HS-Expected-Port 8085
+	}
+	reverse_proxy romm:8080 {
+		header_up X-Forwarded-Proto https
+		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
+	}
 }

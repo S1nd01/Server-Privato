@@ -1,5 +1,5 @@
 # Caricato in automatico da `docker compose` insieme a compose.yaml.
-# Aggiunte specifiche per Immich.
+# Override specifici per Immich e reverse proxy centralizzato.
 services:
   immich-server:
     volumes:
@@ -9,3 +9,34 @@ services:
 
   immich-postgres:
     shm_size: 128mb   # come nel compose ufficiale di Immich
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    container_name: hs_caddy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /data
+      - /config
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - panel
+      - photos
+      - media
+      - arr
+      - vault
+      - tools
+      - notify
+      - files
+      - sync
+      - convert
+      - romm
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

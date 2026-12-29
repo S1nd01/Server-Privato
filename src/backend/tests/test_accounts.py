@@ -72,6 +72,39 @@ def test_account_e_isolamento_dei_ruoli(setup_accounts):
     assert standard.get("/api/services").status_code == 401
 
 
+
+def test_autorizzazione_reverse_proxy_per_servizio(setup_accounts):
+    admin = TestClient(main.app, base_url="https://localhost")
+    standard = TestClient(main.app, base_url="https://localhost")
+    anonymous = TestClient(main.app, base_url="https://localhost")
+
+    assert anonymous.get("/api/proxy-auth/download").status_code == 401
+    assert login(admin, "admin", ADMIN_PASSWORD).status_code == 200
+    accounts.save_user("utente", STANDARD_PASSWORD, services=["download"])
+    response = login(standard, "utente", STANDARD_PASSWORD)
+    assert response.status_code == 200
+    assert "Path=/" in response.headers["set-cookie"]
+
+    assert standard.get("/api/proxy-auth/download").status_code == 204
+    same_origin = {
+        "X-Forwarded-Method": "POST",
+        "X-Forwarded-Host": "homeserver.example.ts.net:7878",
+        "X-HS-Expected-Port": "7878",
+        "Origin": "https://homeserver.example.ts.net:7878",
+    }
+    assert standard.get("/api/proxy-auth/download", headers=same_origin).status_code == 204
+    cross_port = {**same_origin, "Origin": "https://homeserver.example.ts.net:5055"}
+    assert standard.get("/api/proxy-auth/download", headers=cross_port).status_code == 403
+    missing_origin = {k: v for k, v in same_origin.items() if k != "Origin"}
+    assert standard.get("/api/proxy-auth/download", headers=missing_origin).status_code == 403
+    assert standard.get("/api/proxy-auth/seerr").status_code == 403
+    assert standard.get("/api/proxy-auth/portainer").status_code == 403
+    assert standard.get("/api/proxy-auth/servizio-inesistente").status_code == 404
+
+    # L'amministratore conserva l'accesso a tutti i servizi, anche quelli non assegnabili agli account standard.
+    assert admin.get("/api/proxy-auth/portainer").status_code == 204
+
+
 def test_conferma_riavvio_e_revoca_sessione(setup_accounts, tmp_path, monkeypatch):
     request = tmp_path / "reboot.request"
     monkeypatch.setenv("PANEL_HOST_REBOOT", "1")

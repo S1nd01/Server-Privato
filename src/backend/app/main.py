@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 import sqlite3
 import time
 
@@ -152,15 +153,49 @@ def login_with_password(body: Credentials, request: Request, response: Response)
     if not token:
         raise HTTPException(401, "Username o password non validi")
     accounts.logout(request.cookies.get(accounts.COOKIE))
+    # Il cookie deve essere inviato anche alle porte dei servizi, non soltanto agli endpoint /api del pannello.
     response.set_cookie(accounts.COOKIE, token, max_age=accounts.SESSION_SECONDS,
-                        secure=True, httponly=True, samesite="strict", path="/api")
+                        secure=True, httponly=True, samesite="strict", path="/")
     login()
     return _public_user(user)
+
+
+@app.get("/api/proxy-auth/{sid}", status_code=204)
+def proxy_authorize(sid: str, request: Request):
+    """Autorizza Caddy; controlla anche l'Origin per evitare richieste cross-port same-site."""
+    _get_or_404(sid)
+
+    origin = request.headers.get("origin")
+    method = request.headers.get("x-forwarded-method", "GET").upper()
+    if origin or method not in {"GET", "HEAD", "OPTIONS"}:
+        forwarded_host = request.headers.get("x-forwarded-host", "")
+        expected_port = request.headers.get("x-hs-expected-port", "")
+        try:
+            origin_url = urlsplit(origin or "")
+            host_url = urlsplit("//" + forwarded_host)
+            origin_ok = (
+                origin_url.scheme == "https"
+                and origin_url.hostname == host_url.hostname
+                and origin_url.port == int(expected_port)
+                and host_url.port == int(expected_port)
+            )
+        except (TypeError, ValueError):
+            origin_ok = False
+        if not origin_ok:
+            raise HTTPException(403, "Origin non autorizzato")
+
+    user = accounts.current(request.cookies.get(accounts.COOKIE))
+    if user is None:
+        raise HTTPException(401, "Sessione richiesta")
+    if user["role"] == "admin" or sid in accounts.grants(user["id"]):
+        return Response(status_code=204)
+    raise HTTPException(403, "Non hai accesso a questo servizio")
 
 
 @app.post("/api/session/logout", status_code=204)
 def logout(request: Request, response: Response):
     accounts.logout(request.cookies.get(accounts.COOKIE))
+    response.delete_cookie(accounts.COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
 
 
