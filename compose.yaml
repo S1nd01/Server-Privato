@@ -108,46 +108,6 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # ---------- Reverse proxy applicativo: unico ingresso HTTP da Tailscale ----------
-  caddy:
-    image: ${CADDY_IMAGE:-caddy:2-alpine}
-    container_name: hs_caddy
-    logging: *logging
-    volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-    # Caddy non termina TLS: lo fa Tailscale Serve. Non espone porte sull'host e non monta il socket Docker.
-    # È collegato solo alle reti degli upstream HTTP che deve raggiungere.
-    networks:
-      - panel
-      - photos
-      - media
-      - arr
-      - vault
-      - tools
-      - notify
-      - files
-      - sync
-      - convert
-      - romm
-    depends_on:
-      backend:
-        condition: service_healthy
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /data
-      - /config
-      - /tmp
-    healthcheck:
-      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    restart: unless-stopped
-
   # ---------- Tailscale: accesso da fuori casa, in HTTPS ----------
   tailscale:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4}
