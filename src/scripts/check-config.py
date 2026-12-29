@@ -187,6 +187,29 @@ for sid, meta in SERVICES.items():
         check(upstream is not None and upstream.group(1) in meta["containers"],
               f"caddy/Caddyfile: la porta {p} del servizio '{sid}' non inoltra a uno dei suoi container")
 
+# Ogni listener HTTP deve redigere il cookie di sessione prima e dopo l'upstream.
+        check('header_up Cookie "hs_session=[^;]+" "hs_session=_"' in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non redige il cookie hs_session in uscita")
+        check('header_down Set-Cookie "(?i)^hs_session=.*$" ""' in block.group(1) if block else False,
+              f"caddy/Caddyfile: la porta {p} non impedisce all'upstream di impostare hs_session")
+
+
+# Le interfacce web non native devono avere forward_auth e un Origin vincolato alla porta di destinazione.
+begin("proxy auth")
+AUTH_PORTS = {
+    8053: "pihole", 5055: "seerr", 7878: "download", 8989: "download",
+    9696: "download", 9443: "portainer", 6767: "download", 3001: "uptime-kuma",
+    8888: "compressione", 8090: "beszel", 6246: "maintainerr",
+    8384: "syncthing", 3000: "convertx", 8085: "romm",
+}
+for port, sid in AUTH_PORTS.items():
+    block_match = re.search(rf"(?ms)^:{port}\s*\{{(.*?)^\}}", caddyfile)
+    body = block_match.group(1) if block_match else ""
+    check(bool(body), f"caddy/Caddyfile: manca il listener protetto sulla porta {port}")
+    check(f"forward_auth backend:8000" in body, f"caddy/Caddyfile: la porta {port} non verifica la sessione")
+    check(f"uri /api/proxy-auth/{sid}" in body, f"caddy/Caddyfile: la porta {port} usa il grant errato")
+    check(f"header_up X-HS-Expected-Port {port}" in body, f"caddy/Caddyfile: la porta {port} non vincola l'Origin alla propria porta")
+
 # ---------------------------------------------------------------- 4. monitor di Uptime Kuma
 begin("kuma")
 doc = (ROOT / "docs/uptime-kuma.md").read_text()
