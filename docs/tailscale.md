@@ -17,8 +17,7 @@ Senza chiave: apri il pannello (http://localhost:8088, sezione Rete) e usa il pu
 ## A casa
 
 Il server e' raggiungibile con lo stesso indirizzo `https://<nome>.ts.net` anche dalla rete di casa: basta che il dispositivo
-abbia Tailscale acceso. Per un dispositivo senza Tailscale (per esempio una TV con Jellyfin) serve `BIND_ADDR=0.0.0.0` nel
-`.env` e il suo indirizzo `http://IP-del-server:8096`, senza HTTPS.
+abbia Tailscale acceso. Per un dispositivo senza Tailscale (per esempio una TV con Jellyfin) imposta `LAN_BIND_ADDR=0.0.0.0` nel `.env` e usa `http://IP-del-server:8096`, senza HTTPS. In questo caso l’accesso è protetto dall’autenticazione nativa di Jellyfin e dal firewall LAN.
 
 ## Sul telefono
 
@@ -42,18 +41,23 @@ abbia Tailscale acceso. Per un dispositivo senza Tailscale (per esempio una TV c
 | `https://<nome>.ts.net:6767` | Bazarr |
 | `https://<nome>.ts.net:3001` | Uptime Kuma |
 | `https://<nome>.ts.net:2586` | ntfy |
-| `https://<nome>.ts.net:8888` | Unmanic (compressione video, senza autenticazione) |
+| `https://<nome>.ts.net:8888` | Unmanic |
+| `https://<nome>.ts.net:8090` | Beszel |
+| `https://<nome>.ts.net:6246` | Maintainerr |
+| `https://<nome>.ts.net:3923` | Copyparty |
+| `https://<nome>.ts.net:8384` | Syncthing GUI |
+| `https://<nome>.ts.net:3000` | ConvertX |
+| `https://<nome>.ts.net:32400` | Plex |
+| `https://<nome>.ts.net:8085` | RomM |
 
-L'elenco è nel file `tailscale/serve.json`: per pubblicare un nuovo servizio aggiungi una riga in `TCP` e una in `Web`
-(`"Proxy": "http://<nome-container>:<porta>"`), poi `docker compose up -d tailscale`. Un servizio che parla gia' HTTPS con
-certificato autofirmato (Portainer) usa `https+insecure://`.
+L'elenco degli inoltri è in `tailscale/serve.json`; le destinazioni HTTP devono puntare a `http://caddy:<porta>`. La regola di inoltro e l'upstream applicativo sono definiti in `caddy/Caddyfile`. Dopo una modifica: `docker compose up -d caddy tailscale`.
 
 **Autorizzazione centralizzata:** le porte HTTP passano da Caddy, che verifica la sessione del portale e il grant del servizio tramite il backend prima di inoltrare le richieste protette. Immich, Jellyfin, Vaultwarden, Plex, qBittorrent, ntfy e Copyparty mantengono invece l’autenticazione nativa per non interrompere app mobili, client API e WebDAV. Per questi servizi il permesso del portale non è un controllo aggiuntivo: usa gli account e i token dell’applicazione. Il valore del cookie `hs_session` viene redatto da Caddy prima dell’inoltro all’upstream.
 
 ## Da sapere
 
 - Il pannello è raggiungibile da qualunque tuo dispositivo nella rete Tailscale: resta protetto dal token.
-- Se `docker compose exec tailscale tailscale serve status` non elenca le 14 porte, il file `serve.json` non è stato letto: controlla `docker compose logs tailscale`.
+- Se `docker compose exec tailscale tailscale serve status` non elenca le 22 porte web e l'inoltro TCP di Syncthing, controlla `docker compose logs tailscale`.
 - Il nome `.ts.net` compare nei registri pubblici dei certificati (si vede che esiste, non cosa contiene).
 - Il container usa la modalità "userspace": non serve `NET_ADMIN`, ma il server stesso non vede gli altri dispositivi (basta per questo uso).
 - Per usare il server come uscita (exit node) o raggiungere la LAN di casa servono impostazioni in più: non sono attivate.
