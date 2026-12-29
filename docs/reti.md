@@ -5,20 +5,20 @@ scarica contenuti non fidati) poteva raggiungere Vaultwarden, i database e il pa
 
 | Rete | Chi c'è | Perché | Internet |
 |---|---|---|---|
-| `panel` | frontend, backend, Tailscale, Uptime Kuma | il pannello e chi lo pubblica o lo controlla | sì |
-| `photos` | Immich server, riconoscimento, Tailscale, Uptime Kuma | il riconoscimento scarica i modelli | sì |
+| `panel` | frontend, backend, Tailscale, Caddy, Uptime Kuma | il pannello, l’autorizzazione e il proxy d’ingresso | sì |
+| `photos` | Immich server, riconoscimento, Tailscale, Caddy, Uptime Kuma | il riconoscimento scarica i modelli e Caddy inoltra le richieste | sì |
 | `immich_db` | Immich server, Postgres, Redis | il database non parla con nessun altro | **no** (interna) |
-| `media` | Jellyfin, Seerr, Maintainerr, Radarr, Sonarr, Tailscale, Uptime Kuma | si chiamano tra loro (richieste, libreria, pulizia) | sì |
-| `arr` | qBittorrent, Prowlarr, FlareSolverr, Bazarr, Recyclarr, Radarr, Sonarr, Tailscale, Uptime Kuma | i download e chi li coordina | sì |
-| `vault` | Vaultwarden, Tailscale, Uptime Kuma | solo chi lo pubblica e lo controlla | sì |
-| `tools` | Pi-hole, Portainer, Unmanic, Beszel, Tailscale, Uptime Kuma | interfacce di amministrazione raggiunte da Tailscale | sì |
-| `notify` | ntfy, Radarr, Sonarr, Diun, Tailscale, Uptime Kuma, ntfy-telegram | chi scrive le notifiche (e il ponte Telegram, che le legge) | sì |
+| `media` | Jellyfin, Seerr, Maintainerr, Radarr, Sonarr, Tailscale, Caddy, Uptime Kuma | si chiamano tra loro; Caddy è il punto di ingresso HTTP | sì |
+| `arr` | qBittorrent, Prowlarr, FlareSolverr, Bazarr, Recyclarr, Radarr, Sonarr, Tailscale, Caddy, Uptime Kuma | i download e chi li coordina | sì |
+| `vault` | Vaultwarden, Tailscale, Caddy, Uptime Kuma | il proxy raggiunge Vaultwarden senza pubblicarne la rete | sì |
+| `tools` | Pi-hole, Portainer, Unmanic, Beszel, Tailscale, Caddy, Uptime Kuma | interfacce di amministrazione | sì |
+| `notify` | ntfy, Radarr, Sonarr, Diun, Tailscale, Caddy, Uptime Kuma, ntfy-telegram | chi scrive e pubblica le notifiche | sì |
 | `dockerproxy_ro` | Diun, `docker-proxy-ro` | Diun legge container e immagini | **no** (interna) |
 | `dockerproxy_rw` | Autoheal, `docker-proxy-rw` | Autoheal riavvia i container | **no** (interna) |
 | `homeserver_dns` | Pi-hole, Unbound | DNS ricorsivo (invariata) | sì |
 
 Radarr e Sonarr sono su tre reti perché fanno da ponte: parlano con i download (`arr`), con Jellyfin e Seerr (`media`) e con ntfy (`notify`).
-Tailscale e Uptime Kuma entrano in tutte le reti dei servizi che pubblicano o controllano: sono i due punti da proteggere di più.
+Caddy è il proxy applicativo fidato e, per raggiungere gli upstream, è collegato alle reti dei servizi pubblicati. Non monta il socket Docker e non ha porte pubblicate sull’host. Tailscale Serve inoltra le porte HTTP a Caddy; la porta TCP 22000 di Syncthing resta un inoltro diretto.
 Beszel agent usa la rete dell'host e non sta in nessuna di queste.
 
 Cosa **non** si vede più, per esempio: qBittorrent, Prowlarr, FlareSolverr, Bazarr e Recyclarr non raggiungono Jellyfin, Vaultwarden, Immich, Pi-hole, il pannello né i proxy
