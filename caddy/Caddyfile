@@ -5,18 +5,21 @@
 :2283 {
 	reverse_proxy immich_server:2283 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :8096 {
 	reverse_proxy jellyfin:8096 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :8443 {
 	reverse_proxy vaultwarden:80 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -28,6 +31,7 @@
 	}
 	reverse_proxy pihole:80 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -39,6 +43,7 @@
 	}
 	reverse_proxy seerr:5055 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -50,6 +55,7 @@
 	}
 	reverse_proxy radarr:7878 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -59,6 +65,7 @@
 	}
 	reverse_proxy sonarr:8989 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -68,12 +75,14 @@
 	}
 	reverse_proxy prowlarr:9696 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :8080 {
 	reverse_proxy qbittorrent:8080 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -88,6 +97,7 @@
 			tls_insecure_skip_verify
 		}
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -97,6 +107,7 @@
 	}
 	reverse_proxy bazarr:6767 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -108,12 +119,14 @@
 	}
 	reverse_proxy uptime-kuma:3001 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :2586 {
 	reverse_proxy ntfy:80 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -125,6 +138,7 @@
 	}
 	reverse_proxy unmanic:8888 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -136,6 +150,7 @@
 	}
 	reverse_proxy beszel:8090 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -147,12 +162,14 @@
 	}
 	reverse_proxy maintainerr:6246 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :3923 {
 	reverse_proxy copyparty:3923 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -164,6 +181,7 @@
 	}
 	reverse_proxy syncthing:8384 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -175,12 +193,14 @@
 	}
 	reverse_proxy convertx:3000 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
 :32400 {
 	reverse_proxy plex:32400 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
 
@@ -192,5 +212,6 @@
 	}
 	reverse_proxy romm:8080 {
 		header_up Cookie "hs_session=[^;]+" "hs_session=_"
+		header_down Set-Cookie "(?i)^hs_session=.*$" ""
 	}
 }
