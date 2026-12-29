@@ -215,9 +215,9 @@ for a, b in needs:
 for u in ("qbittorrent", "prowlarr", "flaresolverr", "bazarr", "recyclarr"):
     for p in ("vaultwarden", "jellyfin", "plex", "romm", "romm-db", "immich_server", "immich_postgres", "backend", "hs_frontend", "pihole", "docker-proxy-ro", "docker-proxy-rw", "docker-gate"):
         check(shares(u, p) is not True, f"separazione rotta: {u} (contenuti non fidati) raggiunge {p}")
-for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
-                     ("copyparty", {"tailscale"}), ("syncthing", {"tailscale"}), ("convertx", {"tailscale"}), ("rclone", set()),
-                     ("romm", {"tailscale", "romm-db"}), ("romm-db", {"romm"}),
+for who, allowed in (("vaultwarden", {"tailscale", "uptime-kuma", "hs_caddy"}), ("docker-proxy-ro", {"diun"}), ("docker-proxy-rw", {"autoheal"}), ("docker-gate", {"backend"}),
+                     ("copyparty", {"tailscale", "hs_caddy"}), ("syncthing", {"tailscale", "hs_caddy"}), ("convertx", {"tailscale", "hs_caddy"}), ("rclone", set()),
+                     ("romm", {"tailscale", "romm-db", "hs_caddy"}), ("romm-db", {"romm"}),
                      ("immich_postgres", {"immich-server", "immich-redis"}), ("immich_redis", {"immich-server", "immich-postgres"})):
     k = key(who)
     got = {n for n in svc if n != k and nets_of(n) & nets_of(k)}
