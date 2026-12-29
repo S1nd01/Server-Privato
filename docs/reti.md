@@ -13,6 +13,10 @@ scarica contenuti non fidati) poteva raggiungere Vaultwarden, i database e il pa
 | `vault` | Vaultwarden, Tailscale, Caddy, Uptime Kuma | il proxy raggiunge Vaultwarden senza pubblicarne la rete | sì |
 | `tools` | Pi-hole, Portainer, Unmanic, Beszel, Tailscale, Caddy, Uptime Kuma | interfacce di amministrazione | sì |
 | `notify` | ntfy, Radarr, Sonarr, Diun, Tailscale, Caddy, Uptime Kuma, ntfy-telegram | chi scrive e pubblica le notifiche | sì |
+| `files` | Copyparty, Tailscale, Caddy | scambio file e accesso WebDAV | sì |
+| `sync` | Syncthing, Tailscale, Caddy | GUI via proxy e protocollo TCP via Tailscale | sì |
+| `convert` | ConvertX, Tailscale, Caddy | rete interna per file non fidati | **no** (interna) |
+| `romm` | RomM, Tailscale, Caddy | RomM esce su Internet per i metadati | sì |
 | `dockerproxy_ro` | Diun, `docker-proxy-ro` | Diun legge container e immagini | **no** (interna) |
 | `dockerproxy_rw` | Autoheal, `docker-proxy-rw` | Autoheal riavvia i container | **no** (interna) |
 | `homeserver_dns` | Pi-hole, Unbound | DNS ricorsivo (invariata) | sì |
