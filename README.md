@@ -316,7 +316,8 @@ docker compose --profile tools run --rm restic -r /repo snapshots    # copie di 
 Estrai il nuovo codice, tieni il tuo `.env`, poi `./src/scripts/start.sh`. Lo script mantiene i percorsi già configurati. Se sposti anche i dati, fermati prima con i servizi e aggiorna i percorsi assoluti nel `.env` dopo aver copiato i file.
 
 Dalle versioni precedenti:
-- **Caddy** non c'è più. Vaultwarden si apre da `https://<nome>.<rete>.ts.net:8443`: imposta `VW_DOMAIN` nel `.env`; la cartella `data/caddy` si può cancellare.
+- **Caddy** è il reverse proxy centrale per le interfacce web protette dal portale; è definito in `compose.override.yml` e riceve il traffico HTTP inoltrato da Tailscale Serve. Non eliminare la configurazione `caddy/` né il servizio Caddy.
+- **Vaultwarden** resta pubblicato sulla porta Tailscale 8443 e mantiene l'autenticazione nativa per le app Bitwarden.
 - **Portainer:** se aveva i dati in `homeserver-data/portainer`, copiali in `data/portainer` ([portainer.md](docs/portainer.md)).
 - **SteamCMD** è stato rimosso: se avevi giochi in `data/steam-games`, spostali o cancellali a mano.
 
@@ -346,7 +347,7 @@ Le rotte protette richiedono una sessione valida. Il backend risponde con `401` 
 ```
 Server-Privato/
 ├── compose.yaml          i servizi, con limiti di risorse e log a rotazione
-├── compose.override.yml  aggiunte specifiche per Immich
+├── compose.override.yml  aggiunte per Immich e Caddy reverse proxy
 ├── compose.vpn.yml       opzionale: qBittorrent dietro una VPN WireGuard (gluetun)
 ├── .env.example          modello del .env (lo crea sync-env.sh)
 ├── setup-windows.bat     installazione automatica su Windows
