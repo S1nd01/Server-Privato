@@ -145,7 +145,7 @@ vpn_names = {(s.get("container_name") or n) for n, s in (cfg_vpn or {"services":
 check(not (catalog - compose_names - optional), f"services.py cita container che non esistono nel compose: {sorted(catalog - compose_names - optional)}")
 check(optional <= vpn_names, f"services.py dichiara opzionali dei container che nemmeno compose.vpn.yml crea: {sorted(optional - vpn_names)}")
 check(optional <= set(literal("src/backend/app/services.py", "NETWORK_PROVIDERS")), "i container opzionali con rete condivisa devono stare in NETWORK_PROVIDERS (services.py): il pannello li avvia per primi")
-extra = compose_names - catalog - {"hs_frontend", "hs_backend", "restic", "rclone", "docker-gate"}
+extra = compose_names - catalog - {"hs_frontend", "hs_backend", "hs_caddy", "restic", "rclone", "docker-gate"}
 check(not extra, f"container del compose che nessun gruppo del pannello gestisce: {sorted(extra)}")
 for mid, mode in MODES.items():
     for sid in mode["services"]:
@@ -174,13 +174,18 @@ for port, h in serve["TCP"].items():
         up = h["TCPForward"].rsplit(":", 1)[0]
         check(key(up) is not None and shares("tailscale", up) is True, f"serve.json: l'inoltro TCP della porta {port} punta a '{up}', che tailscale non raggiunge")
         check(not any(str(pp.get("target")) == port and pp.get("host_ip") for pp in (svc.get(key(up) or "", {}).get("ports") or [])), f"serve.json: la porta {port} di '{up}' non deve essere anche pubblicata sul computer (si passa solo da Tailscale)")
+caddyfile = (ROOT / "caddy/Caddyfile").read_text()
 for sid, meta in SERVICES.items():
     p = meta.get("url_port")
     if p is None:
         continue
     check(p in port_up, f"services.py: '{sid}' dichiara la porta {p} che serve.json non pubblica")
     if p in port_up:
-        check(port_up[p] in meta["containers"], f"services.py: '{sid}' porta {p} punta a '{port_up[p]}', che non e' uno dei suoi container")
+        check(port_up[p] == "hs_caddy", f"services.py: '{sid}' porta {p} deve passare da hs_caddy, non da '{port_up[p]}'")
+        block = re.search(rf"(?ms)^:{p}\\s*\\{{(.*?)^\\}}", caddyfile)
+        upstream = re.search(r"(?m)^\\s*reverse_proxy\\s+(?:https://)?([^:/\\s]+)", block.group(1)) if block else None
+        check(upstream is not None and upstream.group(1) in meta["containers"],
+              f"caddy/Caddyfile: la porta {p} del servizio '{sid}' non inoltra a uno dei suoi container")
 
 # ---------------------------------------------------------------- 4. monitor di Uptime Kuma
 begin("kuma")
