@@ -27,6 +27,7 @@ jobs:
       - name: Configurazione e sintassi
         run: |
           python src/scripts/check-config.py
+          docker run --rm --network none -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           git ls-files -z 'src/scripts/*.sh' | xargs -0 -n1 bash -n
           git ls-files -z 'src/frontend/src/*.js' 'src/frontend/public/*.js' | xargs -0 -n1 node --check
       - name: Build del pannello
