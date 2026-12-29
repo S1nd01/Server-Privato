@@ -152,15 +152,29 @@ def login_with_password(body: Credentials, request: Request, response: Response)
     if not token:
         raise HTTPException(401, "Username o password non validi")
     accounts.logout(request.cookies.get(accounts.COOKIE))
+    # Il cookie deve essere inviato anche alle porte dei servizi, non soltanto agli endpoint /api del pannello.
     response.set_cookie(accounts.COOKIE, token, max_age=accounts.SESSION_SECONDS,
-                        secure=True, httponly=True, samesite="strict", path="/api")
+                        secure=True, httponly=True, samesite="strict", path="/")
     login()
     return _public_user(user)
+
+
+@app.get("/api/proxy-auth/{sid}", status_code=204)
+def proxy_authorize(sid: str, request: Request):
+    """Autorizza Caddy a inoltrare una richiesta al servizio indicato."""
+    _get_or_404(sid)
+    user = accounts.current(request.cookies.get(accounts.COOKIE))
+    if user is None:
+        raise HTTPException(401, "Sessione richiesta")
+    if user["role"] == "admin" or sid in accounts.grants(user["id"]):
+        return Response(status_code=204)
+    raise HTTPException(403, "Non hai accesso a questo servizio")
 
 
 @app.post("/api/session/logout", status_code=204)
 def logout(request: Request, response: Response):
     accounts.logout(request.cookies.get(accounts.COOKIE))
+    response.delete_cookie(accounts.COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     response.delete_cookie(accounts.COOKIE, path="/api", secure=True, httponly=True, samesite="strict")
 
 
