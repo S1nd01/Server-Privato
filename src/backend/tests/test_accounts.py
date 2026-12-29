@@ -36,6 +36,11 @@ def test_account_e_isolamento_dei_ruoli(setup_accounts):
     assert response.json() == {"username": "admin", "role": "admin"}
     assert {"HttpOnly", "Secure", "SameSite=strict"} <= set(response.headers["set-cookie"].split("; "))
 
+    user_catalog = admin.get("/api/users", headers=WRITE).json()
+    assert any(category["id"] == "download" for category in user_catalog["categories"])
+    assert any(service["id"] == "download" for service in user_catalog["services"])
+    assert "syncthing" in accounts.ASSIGNABLE
+
     data = {"username": "Mattia", "password": STANDARD_PASSWORD, "services": ["jellyfin"]}
     assert admin.post("/api/users", json=data).status_code == 403
     assert admin.post("/api/users", json={**data, "password": "password123456789"}, headers=WRITE).status_code == 422
