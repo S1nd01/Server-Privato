@@ -145,6 +145,23 @@ vpn_names = {(s.get("container_name") or n) for n, s in (cfg_vpn or {"services":
 check(not (catalog - compose_names - optional), f"services.py cita container che non esistono nel compose: {sorted(catalog - compose_names - optional)}")
 check(optional <= vpn_names, f"services.py dichiara opzionali dei container che nemmeno compose.vpn.yml crea: {sorted(optional - vpn_names)}")
 check(optional <= set(literal("src/backend/app/services.py", "NETWORK_PROVIDERS")), "i container opzionali con rete condivisa devono stare in NETWORK_PROVIDERS (services.py): il pannello li avvia per primi")
+deps = literal("src/backend/app/services.py", "DEPENDENCIES")
+health_providers = set(literal("src/backend/app/services.py", "HEALTH_PROVIDERS"))
+check(set(deps) | {d for ds in deps.values() for d in ds} <= catalog, "DEPENDENCIES contiene container estranei al pannello")
+for configuration in (cfg, cfg_vpn):
+    if configuration is None:
+        continue
+    service_map = configuration["services"]
+    for service, spec in service_map.items():
+        name = spec.get("container_name") or service
+        if name not in catalog:
+            continue
+        for dependency, rule in (spec.get("depends_on") or {}).items():
+            provider = service_map[dependency].get("container_name") or dependency
+            if provider in catalog:
+                check(provider in deps.get(name, []), f"DEPENDENCIES: manca {name} -> {provider}")
+                if rule.get("condition") == "service_healthy":
+                    check(provider in health_providers, f"HEALTH_PROVIDERS: manca {provider}")
 extra = compose_names - catalog - {"hs_frontend", "hs_backend", "restic", "rclone", "docker-gate"}
 check(not extra, f"container del compose che nessun gruppo del pannello gestisce: {sorted(extra)}")
 for mid, mode in MODES.items():

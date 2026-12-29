@@ -13,6 +13,12 @@ La riga di comando accetta queste operazioni:
 
 Usa i nomi indicati dal selettore. Un comando su più container restituisce un esito per ciascuno. I container protetti dall’arresto, come Tailscale, conservano tale vincolo.
 
+## Operazioni su gruppi di servizi
+
+Gli interruttori della sezione Servizi rispettano il catalogo `DEPENDENCIES` in `src/backend/app/services.py`. L'avvio attende i provider con healthcheck richiesto da Compose, l'arresto procede nell'ordine inverso e il riavvio di un gruppo con più container esegue un arresto seguito da un avvio. Il pannello verifica prima che tutti i container obbligatori esistano. Non accende implicitamente servizi estranei al gruppo.
+
+Il controllo di un singolo container resta intenzionalmente diretto: prima di riavviare un database o il provider VPN mentre altri container lo usano, preferisci il riavvio del gruppo. Gli errori parziali non comportano rollback automatici; controlla i log e aggiorna lo stato prima di ripetere l'operazione. Un timeout del browser o del proxy non garantisce che l'operazione sia stata annullata.
+
 ## Riavvio facoltativo su Linux con systemd
 
 Abilitalo solo se chi ha l’account admin può anche riavviare il computer. Il backend scrive una richiesta vuota nel volume del pannello. Systemd sul computer osserva quel file ed esegue una sola operazione fissa. Il percorso deve essere quello effettivamente montato da Compose come `/data/panel`. Usa un percorso assoluto semplice, senza spazi o caratteri speciali, negli esempi di seguito.

@@ -198,8 +198,45 @@ SERVICES = {
 
 
 # Container la cui rete e' usata da altri (network_mode: "service:..."): in un gruppo partono per primi e si fermano per ultimi
-# (il pannello li ordina da solo nelle modalita'; nei gruppi vale l'ordine dell'elenco "containers").
+# Il pannello rispetta queste dipendenze sia nei gruppi sia nelle modalita'.
 NETWORK_PROVIDERS = {"gluetun"}
+
+# Nomi dei container, non dei servizi Compose. Una dipendenza fuori dall'operazione
+# non viene avviata o fermata implicitamente (es. Jellyfin quando si controlla Seerr).
+DEPENDENCIES = {
+    "immich_server": ["immich_redis", "immich_postgres"],
+    "qbittorrent": ["gluetun"],
+    "radarr": ["qbittorrent", "prowlarr"],
+    "sonarr": ["qbittorrent", "prowlarr"],
+    "bazarr": ["radarr", "sonarr"],
+    "recyclarr": ["radarr", "sonarr"],
+    "romm": ["romm-db"],
+    "pihole": ["unbound"],
+    "seerr": ["jellyfin"],
+    "beszel-agent": ["beszel"],
+    "diun": ["docker-proxy-ro"],
+    "autoheal": ["docker-proxy-rw"],
+}
+
+# Compose richiede service_healthy, non solo service_started, per questi provider.
+HEALTH_PROVIDERS = {"immich_redis", "immich_postgres", "romm-db", "gluetun"}
+
+
+def operation_batches(names, action):
+    """Ordine topologico stabile; arresto in ordine inverso. Nessuna azione implicita."""
+    pending = list(dict.fromkeys(names))
+    selected = set(pending)
+    batches = []
+    while pending:
+        batch = [n for n in pending if not (set(DEPENDENCIES.get(n, ())) & set(pending) & selected)]
+        if not batch:
+            raise ValueError("Dipendenze cicliche nel catalogo")
+        batches.append(batch)
+        pending = [n for n in pending if n not in batch]
+    if action == "stop":
+        return [list(reversed(batch)) for batch in reversed(batches)]
+    return batches
+
 
 
 # Modalita' del pannello: con un tocco accendono o spengono piu' gruppi di servizi (id di SERVICES).
