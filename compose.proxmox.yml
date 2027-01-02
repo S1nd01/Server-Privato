@@ -1,0 +1,9 @@
+# Facoltativo DOPO il collaudo: Proxmox gestisce host/VM, il pannello legacy resta locale per backup e funzioni non migrate.
+# Aggiungere in coda ai file Compose già in uso (anche VPN, se attiva).
+services:
+  backend:
+    environment:
+      PANEL_HOST_REBOOT: "0"
+  tailscale:
+    volumes:
+      - ./tailscale/serve.proxmox.json:/config/serve.json:ro

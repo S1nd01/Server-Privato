@@ -1,0 +1,44 @@
+name: Verifiche infrastruttura Proxmox
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  infrastructure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test provisioning e preflight
+        run: |
+          python -m pip install pytest
+          python -m pytest -q infra/proxmox/test_infrastructure.py
+          python infra/proxmox/provision.py infra/proxmox/guests.example.json
+          python infra/proxmox/inventory.py
+      - name: Verifica override Compose
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          env = dict(os.environ, DATA_DIR="/tmp/hs-test", TZ="UTC", PIHOLE_PASSWORD="test",
+                     IMMICH_DB_PASSWORD="test", ROMM_DB_PASSWORD="test",
+                     ROMM_DB_ROOT_PASSWORD="test", ROMM_AUTH_SECRET_KEY="test",
+                     PANEL_HOST_REBOOT="1")
+          base = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.yaml", "-f", "compose.override.yml"]
+          before = json.loads(subprocess.check_output(base + ["config", "--format", "json"], env=env))
+          after = json.loads(subprocess.check_output(base + ["-f", "compose.proxmox.yml", "config", "--format", "json"], env=env))
+          assert before["services"].keys() == after["services"].keys()
+          assert after["services"]["backend"]["environment"]["PANEL_HOST_REBOOT"] == "0"
+          mounts = [v for v in after["services"]["tailscale"]["volumes"] if v["target"] == "/config/serve.json"]
+          assert len(mounts) == 1 and mounts[0]["source"].endswith("/tailscale/serve.proxmox.json")
+          assert mounts[0]["read_only"]
+          for name in before["services"]:
+              if name not in ("backend", "tailscale"):
+                  assert before["services"][name] == after["services"][name], name
+          print("OK: override preserves services, disables host reboot and replaces only Serve config")
+          PY
