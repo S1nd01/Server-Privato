@@ -125,3 +125,35 @@ def test_standard_vede_solo_i_servizi(frontend_url):
             expect(page.get_by_role("link", name="Apri Jellyfin")).to_have_attribute("href", "http://127.0.0.1:8096")
             expect(page.get_by_role("navigation")).to_have_count(0)
             assert set(requested) == {"/api/session", "/api/services"}
+
+
+def test_stato_pc_admin(frontend_url):
+    payload = {
+        "sampled_at": "2026-01-01T12:00:00Z",
+        "cpu": {"model": "CPU di prova", "logical_cores": 8, "percent": 12, "load": [1, 2, 3]},
+        "uptime_seconds": 600,
+        "memory": {"total": 8000, "available": 3000, "swap_total": 2000, "swap_free": 400},
+        "power": {"ac_online": False, "batteries": [{"name": "BAT0", "status": "Discharging", "charge_percent": 18, "health_percent": 62.7}]},
+        "temperatures": [{"id": "test", "label": "coretemp", "kind": "cpu", "celsius": 67}],
+        "disks": [{"labels": ["Dati"], "total": 1000, "used": 300, "available": 650}],
+    }
+    def api(route):
+        path = route.request.url.removeprefix(frontend_url).split("?", 1)[0]
+        if path == "/api/session":
+            route.fulfill(json={"username": "admin", "role": "admin"})
+        elif path == "/api/host/status":
+            route.fulfill(json=payload)
+        elif path in ("/api/services", "/api/modes"):
+            route.fulfill(json=[])
+        else:
+            route.fulfill(json={})
+    with sync_playwright() as playwright:
+        with playwright.chromium.launch() as browser:
+            page = browser.new_page(service_workers="block")
+            page.route("**/api/**", api)
+            page.goto(frontend_url + "/#/host")
+            expect(page.get_by_role("heading", name="Stato del PC")).to_be_visible()
+            expect(page.get_by_text("62,7%", exact=True)).to_be_visible()
+            expect(page.get_by_text("18%", exact=True)).to_be_visible()
+            expect(page.get_by_text("67 °C", exact=True)).to_be_visible()
+            expect(page.get_by_text("Batteria in scarica con carica al 20% o inferiore.")).to_be_visible()

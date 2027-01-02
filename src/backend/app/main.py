@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import access, accounts, backup, desired, login_history, stats, tailscale
+from . import access, accounts, backup, desired, login_history, stats, tailscale, host_status
 from .auth import _client_key, _too_many_failures, require_access
 from .dockerutil import get_client as _client
 from .services import CATEGORY_BY_SERVICE, CATEGORY_INFO, CATEGORIES, MODES, NETWORK_PROVIDERS, SERVICES
@@ -348,6 +348,11 @@ def container_logs(sid: str, name: str, tail: int = Query(200, ge=1, le=200)):
 
 
 _REBOOT_REQUEST = Path("/data/panel/reboot.request")
+
+
+@app.get("/api/host/status")
+def get_host_status():
+    return host_status.snapshot()
 
 
 @app.get("/api/host/reboot")
