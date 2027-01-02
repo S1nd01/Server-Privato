@@ -76,7 +76,7 @@ Per provare il ripristino con il disco collegato:
 ./src/scripts/verifica-ripristino.sh ID        # snapshot specifico
 ```
 
-Lo script usa `restic restore --verify`, crea una cartella nuova sotto `$DATA_DIR/restore` e registra data e ID nel pannello solo a verifica riuscita. Serve spazio per i file ripristinati. La verifica controlla i file ripristinati. Per validare le applicazioni, usa un ambiente isolato: apri un allegato di prova in Vaultwarden e carica un dump di Immich per confrontare accesso e foto. Per Vaultwarden usa anche la [procedura dedicata](vaultwarden.md).
+Lo script usa `restic restore --verify`, crea una cartella nuova sotto `$DATA_DIR/restore` e registra data e ID nel pannello solo a verifica riuscita. Serve spazio per i file ripristinati. Lo stato locale registra anche durata del restore e nome della cartella; la verifica riguarda i file, non il funzionamento delle applicazioni. Per il piano di ripristino, RPO/RTO e collaudo operativo vedi [affidabilita.md](affidabilita.md). Per validare le applicazioni, usa un ambiente isolato: apri un allegato di prova in Vaultwarden e carica un dump di Immich per confrontare accesso e foto. Per Vaultwarden usa anche la [procedura dedicata](vaultwarden.md).
 
 Per elencare gli snapshot e ripristinare manualmente:
 

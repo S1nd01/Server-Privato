@@ -13,7 +13,11 @@ data_dir="$(get DATA_DIR)"
 repo="$(get RESTIC_REPO_DIR)"
 disk="$(get BACKUP_DISK_DIR)"
 [ -n "$data_dir" ] && [ -n "$repo" ] || die "Configura Restic prima di verificare il ripristino."
-[ -z "$disk" ] || [ -f "$disk/.homeserver-backup" ] || die "Il disco di backup non è collegato."
+[ -d "$data_dir" ] || die "DATA_DIR non disponibile: non creo cartelle sul disco di sistema."
+[ -d "$repo" ] || die "Archivio non disponibile."
+if [ -n "$disk" ]; then
+    mountpoint -q -- "$disk" && [ -f "$disk/.homeserver-backup" ] || die "Il disco di backup non è collegato."
+fi
 
 umask 077
 mkdir -p "$data_dir/panel" "$data_dir/restore"
@@ -31,8 +35,10 @@ if len(items) != 1 or not re.fullmatch(r"[0-9a-f]{64}", items[0]["id"]):
 print(items[0]["id"])
 ')"
 target="$(mktemp -d "$data_dir/restore/verifica.XXXXXX")"
+started="$(date +%s)"
 restic restore "$snapshot" --verify --target "/restore/${target##*/}"
-python3 - "$data_dir/panel" "$repo" "$snapshot" <<'PYTHON'
+elapsed="$(( $(date +%s) - started ))"
+python3 - "$data_dir/panel" "$repo" "$snapshot" "$elapsed" "${target##*/}" <<'PYTHON'
 import json
 import os
 import sys
@@ -40,9 +46,10 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-panel, repo, snapshot = sys.argv[1:]
+panel, repo, snapshot, elapsed, target = sys.argv[1:]
 with tempfile.NamedTemporaryFile(mode="w", dir=panel, delete=False) as state:
-    json.dump({"at": datetime.now(timezone.utc).isoformat(), "snapshot": snapshot, "repo": repo}, state)
+    json.dump({"at": datetime.now(timezone.utc).isoformat(), "snapshot": snapshot, "repo": repo,
+               "duration_seconds": int(elapsed), "target": target, "scope": "files"}, state)
 os.replace(state.name, Path(panel) / "restore-verified.json")
 PYTHON
 printf 'Ripristino Restic verificato in %s\n' "$target"

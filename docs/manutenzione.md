@@ -35,11 +35,15 @@ da quel momento segnala solo le novità.
 
 ### Aggiornare quando arriva un avviso
 
+Prima di aggiornare crea un checkpoint locale delle immagini e controlla il backup (vedi [affidabilita.md](affidabilita.md)). Aggiorna un servizio o gruppo compatibile alla volta, per esempio:
+
 ```bash
-docker compose pull            # scarica le immagini nuove
-docker compose up -d           # ricrea solo i container la cui immagine è cambiata
-docker image prune -f          # toglie le immagini vecchie (libera spazio)
+python3 src/scripts/checkpoint-immagini.py --apply
+docker compose pull jellyfin
+docker compose up -d jellyfin
 ```
+
+Non rimuovere i tag di rollback o le immagini precedenti prima del collaudo; il downgrade di un'immagine non annulla le migrazioni dei dati.
 
 Restic, Vaultwarden, Tailscale e il proxy Docker partono da digest multiarch fissati, mentre Immich usa lo stesso tag di versione per server e riconoscimento. Le variabili in `.env` possono già sovrascrivere questi riferimenti. Controlla periodicamente gli aggiornamenti dei riferimenti fissati per digest, che Diun non segnala come nuovi tag.
 
