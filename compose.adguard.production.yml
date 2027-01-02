@@ -1,0 +1,8 @@
+# Solo dopo il collaudo e la liberazione della porta 53 da Pi-hole.
+# Mantiene l'amministrazione su localhost; richiede un IP LAN specifico.
+services:
+  adguard:
+    ports: !override
+      - "127.0.0.1:8054:3000/tcp"
+      - "${ADGUARD_DNS_BIND:?Indica un IP LAN specifico del server}:53:53/tcp"
+      - "${ADGUARD_DNS_BIND:?Indica un IP LAN specifico del server}:53:53/udp"

@@ -1,0 +1,7 @@
+# Override del progetto principale, SOLO per migrazione DNS ad AdGuard.
+# Aggiungere in coda a COMPOSE_FILE mantenendo gli override esistenti.
+# Pi-hole resta disponibile sul pannello ma non pubblica più DNS sull'host.
+services:
+  pihole:
+    ports: !override
+      - "${PIHOLE_WEB_BIND:-127.0.0.1}:8053:80/tcp"
